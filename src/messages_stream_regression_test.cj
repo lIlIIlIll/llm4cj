@@ -6,6 +6,39 @@ import std.unittest.testmacro.*
 @Test
 class MessagesStreamRegressionTests {
     @TestCase
+    func namedMessagesEventsMustMatchPayloadBeforeStateChanges() {
+        for (dialect in [anthropicMessagesDialect(), deepSeekMessagesDialect()]) {
+            let codec = LlmWireCodec(LlmWireProtocol.Messages, dialect)
+            for (name in ["message_stop", "message", "error"]) {
+                let decoder = codec.newStreamDecoder()
+                let _ = streamRegressionValue(decoder.push("event: " + name + "\r"))
+                match (decoder.push("\ndata: {\"type\":\"ping\"}\r\n\r\n")) {
+                    case LlmWireResult.Err(error) =>
+                        @Expect(error.kind, LlmWireErrorKind.InvalidWire)
+                        @Expect(error.code, "llm.messages_event_type_mismatch")
+                    case _ => @Fail("mismatched named event accepted")
+                }
+                match (decoder.finish()) {
+                    case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_failed")
+                    case _ => @Fail("mismatch must poison decoder")
+                }
+            }
+            for (payload in ["", "[DONE]"]) {
+                let decoder = codec.newStreamDecoder()
+                match (decoder.push("event: message_stop\ndata: " + payload + "\n\n")) {
+                    case LlmWireResult.Err(error) => @Expect(error.code, "llm.json_invalid")
+                    case _ => @Fail("named Messages event requires a JSON payload")
+                }
+            }
+            let source = "event: ping\ndata: {\"type\":\"ping\"}\n\n" +
+                "data: {\"type\":\"message_start\",\"message\":{}}\n\n" +
+                "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n" +
+                "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+            @Expect(streamRegressionBytes(codec, source, 1).usage.outputTokens, Some(3))
+        }
+    }
+
+    @TestCase
     func messagesServiceTierUsesUsageObjectForFixedAndStreamedReplies() {
         let cases: Array<(String, ?String)> = [("\"standard\"", Some("standard")), ("\"priority\"", Some("priority")), ("\"batch\"", Some("batch")), ("\"\"", Some("")), ("null", None), ("", None)]
         for (dialect in [anthropicMessagesDialect(), deepSeekMessagesDialect()]) {

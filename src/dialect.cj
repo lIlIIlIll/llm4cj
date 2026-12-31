@@ -2,6 +2,7 @@ package llm4cj
 
 import std.collection.*
 import std.deriving.Derive
+import std.time.{DateTime, TimeZone}
 
 @Derive[Equatable]
 public enum LlmWireRequestStyle { OpenAiResponses | OpenAiCodexResponses | OpenAiChat | AnthropicMessages | DeepSeekResponses | DeepSeekChat | DeepSeekMessages | KimiChat }
@@ -426,7 +427,7 @@ public class LlmWireCodec {
         try { validateAudioContext(this, responseContext); decodeWireResponse(this, source, responseContext: responseContext) }
         catch (error: LlmWireError) { throw withCodecContext(error, this, LlmTransportPhase.WireDecode) }
     }
-    public func decodeResponse(response: LlmWireHttpResponse, nowEpochMillis!: Int64 = 0, responseContext!: ?LlmWireResponseContext = None): LlmWireResult<LlmWireResponseState> {
+    public func decodeResponse(response: LlmWireHttpResponse, nowEpochMillis!: Int64 = DateTime.now(timeZone: TimeZone.UTC).toUnixTimeStamp().toMilliseconds(), responseContext!: ?LlmWireResponseContext = None): LlmWireResult<LlmWireResponseState> {
         try { validateAudioContext(this, responseContext); decodeHttpResponse(this, response, nowEpochMillis, responseContext: responseContext) }
         catch (error: LlmWireError) { LlmWireResult.Err(withCodecContext(error, this, LlmTransportPhase.WireDecode)) }
     }
@@ -441,7 +442,8 @@ public class LlmWireCodec {
         statusCode: Int64, headers!: Array<LlmWireHeader> = [],
         limits!: LlmWireStreamLimits = LlmWireStreamLimits(),
         sseLimits!: LlmWireSseLimits = LlmWireSseLimits(),
-        nowEpochMillis!: Int64 = 0, responseContext!: ?LlmWireResponseContext = None
+        nowEpochMillis!: Int64 = DateTime.now(timeZone: TimeZone.UTC).toUnixTimeStamp().toMilliseconds(),
+        responseContext!: ?LlmWireResponseContext = None
     ): LlmWireResult<LlmWireStreamDecoder> {
         try { validateAudioContext(this, responseContext); LlmWireResult.Ok(LlmWireStreamDecoder(this, statusCode, headers, limits, sseLimits, nowEpochMillis: nowEpochMillis, responseContext: responseContext)) }
         catch (error: LlmWireError) { LlmWireResult.Err(withCodecContext(error, this, LlmTransportPhase.ResponseHeaders)) }

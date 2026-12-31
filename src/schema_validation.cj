@@ -95,8 +95,14 @@ internal class SchemaEvaluator {
         if (name == "type") { budget.charge(8 * toolInputValueSize(value, budget)); return toolInputTypeFormValid(value) }
         if (name == "required") {
             if (value.wireKind != WireJsonKind.List) { return false }
+            let names = HashSet<String>()
             let array = value.asArray()
-            for (index in 0..array.size()) { budget.charge(1); if (array.get(index).getOrThrow().wireKind != WireJsonKind.Text) { return false } }
+            for (index in 0..array.size()) {
+                let entry = array.get(index).getOrThrow()
+                if (entry.wireKind != WireJsonKind.Text) { return false }
+                budget.charge(entry.text.size + 1)
+                if (!names.add(entry.text)) { return false }
+            }
             return true
         }
         if (name == "properties") { return value.wireKind == WireJsonKind.Object }
@@ -235,9 +241,9 @@ internal class SchemaEvaluator {
                         for (index in 0..array.size()) {
                             budget.charge(1)
                             let entry = array.get(index).getOrThrow().text
-                            if (expected == "") { expected = entry }
-                            else if (expected.size + entry.size + 1 <= 64) { expected += "|" + entry }
-                            else { expected = "<multiple allowed types>" }
+                            // At most seven distinct JSON types fit within the diagnostic budget.
+                            if (expected != "") { expected += "|" }
+                            expected += entry
                             if (accepts(entry, value)) { accepted = true }
                         }
                     }

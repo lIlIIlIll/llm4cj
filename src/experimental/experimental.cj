@@ -1,6 +1,7 @@
 package llm4cj.experimental
 
 import llm4cj.*
+import std.time.{DateTime, TimeZone}
 
 // Experimental APIs may change without the stable llm4cj compatibility guarantees.
 public class LlmWireStandardDialect <: LlmWireDialect {
@@ -58,7 +59,7 @@ public class LlmWireCachePrewarmExchange {
 
     public func decodeResponse(
         response: LlmWireHttpResponse,
-        nowEpochMillis!: Int64 = 0
+        nowEpochMillis!: Int64 = DateTime.now(timeZone: TimeZone.UTC).toUnixTimeStamp().toMilliseconds()
     ): LlmWireResult<LlmWireUsage> {
         match (codec.decodeResponse(response, nowEpochMillis: nowEpochMillis)) {
             case LlmWireResult.Err(error) => LlmWireResult.Err(error)

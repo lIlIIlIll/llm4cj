@@ -406,10 +406,11 @@ func decodeHttpResponse(codec: LlmWireCodec, response: LlmWireHttpResponse, nowE
             codec, LlmTransportPhase.ResponseHeaders
         ))
     }
-    let requestId = responseHeader(response.headers, ["x-request-id", "request-id"])
-    let retryAfter: ?Int64 = match (responseHeaderOption(response.headers, "retry-after")) {
-        case Some(value) => parseRetryAfterMillis(value, nowEpochMillis)
-        case None => None
+    let headers = response.headers
+    let requestId = responseHeader(headers, ["x-request-id", "request-id"])
+    var retryAfter: ?Int64 = None
+    for (header in headers where header.name == "retry-after") {
+        retryAfter = mergeRetryAfter(retryAfter, header.value, nowEpochMillis)
     }
     if (response.body.size > LLM_JSON_MAX_BYTES) { return LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.BodyLimit, "llm.body_too_large", "HTTP JSON response exceeds 8 MiB"), codec, LlmTransportPhase.WireDecode)) }
     let source = try { String.fromUtf8(response.body) } catch (_: Exception) {
@@ -466,11 +467,6 @@ func decodeHttpResponse(codec: LlmWireCodec, response: LlmWireHttpResponse, nowE
 func responseHeader(headers: Array<LlmWireHeader>, names: Array<String>): String {
     for (header in headers) { for (name in names where header.name == name) { return header.value } }
     ""
-}
-
-func responseHeaderOption(headers: Array<LlmWireHeader>, name: String): ?String {
-    for (header in headers where header.name == name) { return Some(header.value) }
-    None
 }
 
 func httpStatusRetryable(status: Int64): Bool { status == 408 || status == 409 || status == 429 || status >= 500 }

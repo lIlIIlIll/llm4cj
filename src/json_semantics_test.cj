@@ -96,14 +96,23 @@ class JsonValueSemanticsRegressionTest {
     func nestedLongPathsAndLargeTypeUnionsKeepBoundedDiagnostics() {
         let name = String.fromUtf8(Array<Byte>(100000, repeat: b'x'))
         let union = "[\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\"]"
-        let schema = "{\"properties\":{\"" + name + "\":{\"properties\":{\"inner\":{\"type\":" + union + "}}}}}"
+        let prefix = "{\"properties\":{\"" + name + "\":{\"properties\":{\"inner\":{\"type\":"
+        let instance = "{\"" + name + "\":{\"inner\":false}}"
+        let valid = #"["string","number","integer","object","array","null"]"#
         for (mode in [LlmWireToolInputValidationMode.ValidateSupportedSubset, LlmWireToolInputValidationMode.Strict]) {
-            match (exactSchemaResult(schema, "{\"" + name + "\":{\"inner\":false}}", mode)) {
+            match (exactSchemaResult(prefix + union + "}}}}}", instance, mode)) {
+                case LlmWireResult.Err(error) =>
+                    @Expect(error.code, "llm.tool_schema_unsupported")
+                    @Expect(error.diagnosticJson.getOrThrow().size < 1024, true)
+                    @Expect(error.diagnosticJson.getOrThrow().contains("path exceeds 128 bytes"), true)
+                case _ => @Fail("duplicate types must invalidate the schema")
+            }
+            match (exactSchemaResult(prefix + valid + "}}}}}", instance, mode)) {
                 case LlmWireResult.Err(error) =>
                     @Expect(error.code, "llm.tool_arguments_schema_violation")
                     @Expect(error.diagnosticJson.getOrThrow().size < 1024, true)
                     @Expect(error.diagnosticJson.getOrThrow().contains("path exceeds 128 bytes"), true)
-                    @Expect(error.diagnosticJson.getOrThrow().contains("multiple allowed types"), true)
+                    @Expect(error.diagnosticJson.getOrThrow().contains("string|number|integer|object|array|null"), true)
                 case _ => @Fail("type mismatch must preserve bounded nested evidence")
             }
         }
