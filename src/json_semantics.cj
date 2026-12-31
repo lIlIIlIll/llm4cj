@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.collection.*
-import yjson.*
+import oros.json.*
 
 // JSON numbers are decimal lexemes, not machine integers or floating points.
 // Keep an arbitrary-size exponent as signed decimal digits; never expand 10^n.

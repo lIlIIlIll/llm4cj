@@ -14,7 +14,7 @@
 
 ## 快速开始
 
-本分支是尚未发布 tag 的 `v0.3.0` 候选源码；manifest 要求 Cangjie `>= 1.1.0`。从相邻 checkout 以固定本地路径验证：
+`v0.3.0` 要求 Cangjie `>= 1.1.0`。`LlmWireJson` 的实现已切换到随包分发的 [Oros JSON](https://github.com/lIlIIlIll/oros/tree/80f3672163febec4314ac1713a42d0351e4343a3/src/core/src/json)，无需另装 JSON 库。发布前可从相邻 checkout 以固定本地路径验证：
 
 ```toml
 [dependencies]

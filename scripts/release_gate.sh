@@ -124,27 +124,7 @@ python3 "$root/scripts/consumer_compile.py" "$transcript_consumer_root" bash -eu
   fi
 SH
 
-python3 - <<'PY2'
-import pathlib
-import tomllib
-
-manifest = tomllib.loads(pathlib.Path("cjpm.toml").read_text())
-for section in ("dependencies", "test-dependencies"):
-    dependency = manifest.get(section, {}).get("yjson")
-    if not isinstance(dependency, dict) or dependency.get("tag") != "0.1.0" or "branch" in dependency:
-        raise SystemExit(f"cjpm.toml [{section}] yjson must select tag 0.1.0")
-PY2
-
-yjson_commit=$(grep -E '^ *yjson = ' cjpm.lock | grep -Eo 'commitId = "[0-9a-f]{40}"' | grep -Eo '[0-9a-f]{40}')
-yjson_tag_commit=$(git ls-remote https://github.com/lIlIIlIll/yjson.git 'refs/tags/0.1.0' | grep -Eo '^[0-9a-f]{40}')
-if [[ -z "$yjson_commit" ]]; then
-  printf 'cjpm.lock does not record a resolved yjson commit\n' >&2
-  exit 1
-fi
-if [[ "$yjson_commit" != "$yjson_tag_commit" ]]; then
-  printf 'yjson dependency is not pinned to tag 0.1.0: lock=%s tag=%s\n' "$yjson_commit" "$yjson_tag_commit" >&2
-  exit 1
-fi
+oros_commit=$(python3 scripts/check_oros.py)
 
 mkdir -p dist
 python3 scripts/check_api_compat.py --output dist/api-compatibility.json
@@ -152,7 +132,7 @@ python3 scripts/release_manifest.py \
   --output dist/release-manifest.json \
   --version "$version" \
   --source-commit "$candidate" \
-  --yjson-commit "$yjson_commit" \
+  --oros-commit "$oros_commit" \
   --cjc-version "$(cjc -v 2>&1 | head -n 1)" \
   --cjpm-version "$(cjpm --version 2>&1 | head -n 1)" \
   --smoke-evidence "$smoke_dir" \

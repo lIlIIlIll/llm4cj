@@ -1,6 +1,6 @@
 package llm4cj
 
-import yjson.*
+import oros.json.*
 
 // The already-validated native DOM supplies this saturated count at ingress.
 // Inspection reads the count without reparsing or traversing the payload.

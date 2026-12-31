@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
+python3 scripts/check_oros.py
 python3 scripts/check_docs.py
 python3 scripts/check_examples.py
 python3 scripts/check_contract.py

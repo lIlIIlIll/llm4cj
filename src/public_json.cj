@@ -2,7 +2,7 @@ package llm4cj
 
 import std.collection.*
 import std.deriving.Derive
-import yjson.*
+import oros.json.*
 
 @Derive[Equatable]
 public enum LlmWireJsonKind {

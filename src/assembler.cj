@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.collection.*
-import yjson.*
+import oros.json.*
 
 class CanonicalReplyAssembler {
     private let responseId: String

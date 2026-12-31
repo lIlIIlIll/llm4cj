@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.collection.*
-import yjson.*
+import oros.json.*
 
 func initialTranscriptTools(transcript: LlmWireTranscript): Array<LlmWireToolDefinition> {
     let seen = HashSet<String>(); let output = ArrayList<LlmWireToolDefinition>()

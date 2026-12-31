@@ -4,6 +4,8 @@ All notable changes are recorded here.
 
 ## [0.3.0] - Unreleased
 
+- Replace the yjson dependency with the pinned Oros JSON source and its pure Cangjie dependencies. Keep the public `LlmWireJson` boundary, exact number literals and bounded streaming writes.
+
 - Add bounded deterministic request capability reports shared with strict validation, including custom tools, cache positions and audio checks; keep resolver, clock and header decisions at materialization.
 
 - Add Result-returning transcript prefix forks and selected-choice continuation appends. Preserve complete replay groups and cache coordinates, reject open source histories, and permit only newly appended assistant calls to remain pending.

@@ -1,32 +1,21 @@
 package llm4cj
 
 import std.collection.*
-import std.io.*
-import yjson.*
+import oros.json.*
 
 func transcriptSnapshotLimit(): LlmWireError {
     LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.transcript_snapshot_limit_exceeded",
         "transcript snapshots must fit 8388608 bytes and 256 nesting levels")
 }
 
-class TranscriptSnapshotOutput <: OutputStream {
-    private let bytes = ArrayList<Byte>()
-    public func write(chunk: Array<Byte>): Unit {
-        if (chunk.size > LLM_JSON_MAX_BYTES - bytes.size) { throw transcriptSnapshotLimit() }
-        bytes.add(all: chunk)
-    }
-    public func flush(): Unit {}
-    func finish(): String { String.fromUtf8(bytes.toArray()) }
-}
-
 func writeTranscriptSnapshot(transcript: LlmWireTranscript): String {
     try {
         // The streaming writer enforces each append before allocating or
         // committing output; its private sink independently guards retention.
-        let output = TranscriptSnapshotOutput()
+        let output = WireJsonOutput()
         encodeTranscriptSnapshot(transcript).writeJson(output, options: JsonWriteOptions(
             maxOutputBytes: LLM_JSON_MAX_BYTES, maxDepth: LLM_JSON_MAX_DEPTH))
-        output.finish()
+        output.text()
     } catch (error: JsonException) {
         if (error.code == "output_too_large" || error.code == "max_depth") { throw transcriptSnapshotLimit() }
         snapshotInvalid("transcript could not be serialized")

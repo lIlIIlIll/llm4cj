@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.collection.*
-import yjson.*
+import oros.json.*
 
 // Evidence is deliberately a short marker rather than a byte slice, so an
 // oversized Unicode identifier cannot produce an invalid UTF-8 diagnostic.

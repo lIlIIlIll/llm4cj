@@ -3,7 +3,7 @@ package llm4cj
 import std.unittest.*
 import std.unittest.testmacro.*
 import std.convert.*
-import yjson.*
+import oros.json.*
 
 func transcriptTestValue<T>(value: LlmWireResult<T>): T {
     match (value) { case LlmWireResult.Ok(result) => result; case LlmWireResult.Err(error) => throw error }
