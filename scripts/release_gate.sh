@@ -3,8 +3,8 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 version=${1:-}
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  printf 'usage: scripts/release_gate.sh <major.minor.patch>\n' >&2
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc[1-9][0-9]*)?$ ]]; then
+  printf 'usage: scripts/release_gate.sh <major.minor.patch[-rcN]>\n' >&2
   exit 2
 fi
 
@@ -13,7 +13,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   printf 'release gate requires a clean checkout\n' >&2
   exit 2
 fi
-if ! grep -Eq "^version = \"${version}\"$" cjpm.toml; then
+if ! grep -Fxq "version = \"${version%-rc*}\"" cjpm.toml; then
   printf 'manifest version does not match %s\n' "$version" >&2
   exit 2
 fi
@@ -112,7 +112,7 @@ SH
 oros_commit=$(python3 scripts/check_oros.py)
 
 mkdir -p dist
-python3 scripts/check_api_compat.py --output dist/api-compatibility.json
+python3 scripts/check_api_compat.py --candidate-tag "v$version" --output dist/api-compatibility.json
 python3 scripts/release_manifest.py \
   --output dist/release-manifest.json \
   --version "$version" \

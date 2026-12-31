@@ -3,14 +3,14 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 version=${1:-}
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  printf 'usage: scripts/tag_consumer_gate.sh <major.minor.patch>\n' >&2
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc[1-9][0-9]*)?$ ]]; then
+  printf 'usage: scripts/tag_consumer_gate.sh <major.minor.patch[-rcN]>\n' >&2
   exit 2
 fi
 
 tag="v$version"
 candidate=$(git -C "$root" rev-parse HEAD)
-tag_commit=$(git -C "$root" rev-list -n 1 "$tag")
+tag_commit=$(git -C "$root" rev-parse --verify "refs/tags/${tag}^{commit}")
 if [[ "$tag_commit" != "$candidate" ]]; then
   printf '%s resolves to %s, expected candidate %s\n' "$tag" "$tag_commit" "$candidate" >&2
   exit 1

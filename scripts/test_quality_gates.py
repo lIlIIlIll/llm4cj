@@ -437,6 +437,29 @@ class ApiCompatibilityTests(unittest.TestCase):
                 self.assertTrue(report["shapeChanged"])
                 self.assertTrue(report["semverPermitsChange"])
 
+    def test_rc_requires_matching_package_and_commit_and_never_becomes_baseline(self) -> None:
+        root = self.repository()
+        self.tag(root, "v0.2.0")
+        self.tag(root, "v0.3.0-rc2")
+        self.write_candidate(root, "0.3.0", removed=True)
+        self.commit(root, "release candidate")
+        self.tag(root, "v0.3.0-rc1", annotated=True)
+        with patch.object(check_api_compat, "ROOT", root):
+            report = {}
+            check_api_compat.compatibility_report(report, "v0.3.0-rc1")
+            self.assertEqual(report["candidateTag"], "v0.3.0-rc1")
+            self.assertEqual(report["candidateVersion"], "0.3.0")
+            self.assertEqual(report["baselineTag"], "v0.2.0")
+            for tag in ["v0.3.0-rc0", "v0.3.0-rc01", "v0.4.0-rc1", "v0.3.0-rc.1"]:
+                with self.subTest(tag=tag), self.assertRaisesRegex(SystemExit, "package version"):
+                    check_api_compat.compatibility_report({}, tag)
+            with self.assertRaisesRegex(SystemExit, "candidate commit"):
+                check_api_compat.compatibility_report({}, "v0.3.0-rc2")
+            self.tag(root, "v0.3.0")
+            check_api_compat.compatibility_report(report, "v0.3.0")
+            self.assertEqual(report["candidateTag"], "v0.3.0")
+            self.assertEqual(report["baselineTag"], "v0.2.0")
+
     def test_no_api_patch_allows_body_changes_and_ignores_prerelease_or_noncanonical_tags(self) -> None:
         root = self.repository()
         self.tag(root, "v0.2.0")

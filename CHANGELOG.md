@@ -2,7 +2,10 @@
 
 All notable changes are recorded here.
 
-## [0.3.0] - Unreleased
+## [0.3.0-rc1] - Pre-release
+
+- Use Git tag `v0.3.0-rc1` to try this breaking release candidate. CJPM package metadata remains numeric (`0.3.0`).
+- Enforce exact HTTP body lengths, preserve failure outcomes across cancellation, reconcile Retry-After headers, bound SSE dispatch, validate named Messages events and reject duplicate Schema type and required entries.
 
 - Make live Provider Smoke optional while requiring the release tag to match the protected main commit. The manifest distinguishes skipped checks from six verified dialects; explicitly requested evidence remains mandatory.
 
