@@ -23,6 +23,19 @@ private func valueSchema(rule: String): String { "{\"properties\":{\"v\":" + rul
 @Test
 class SchemaValidationTest {
     @TestCase
+    func duplicateTypeAndRequiredNamesAreNotValidSchemas() {
+        for (mode in [LlmWireToolInputValidationMode.Strict, LlmWireToolInputValidationMode.ValidateSupportedSubset]) {
+            for (schema in [#"{"type":["object","object"]}"#, #"{"required":["v","\u0076"]}"#,
+                #"{"properties":{"absent":{"type":["null","null"]}}}"#, #"{"required":["v",1]}"#,
+                #"{"type":["object",false]}"#, #"{"type":["object","unknown"]}"#]) {
+                @Expect(schemaCode(schemaResult(schema, #"{"v":1}"#, mode: mode)), "llm.tool_schema_unsupported")
+            }
+            @Expect(schemaCode(schemaResult(#"{"type":["object","null"],"required":["v","V"]}"#,
+                #"{"v":1,"V":2}"#, mode: mode)), "ok")
+        }
+    }
+
+    @TestCase
     func inclusiveExclusiveBoundsUseExactDecimalOrder() {
         for ((rule, passing, failing) in [
             ("{\"minimum\":1}", "1.0", "0.99999999999999999999999999"),

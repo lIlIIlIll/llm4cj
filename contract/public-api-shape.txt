@@ -126,10 +126,10 @@ LlmWireCitation member public let startPage : ? Int64
 LlmWireCitation member public let title : String
 LlmWireCitation member public let url : String
 LlmWireCitationKind cases Url | File | CharacterRange | PageRange | ContentBlockRange | WebSearchResult | SearchResult
-LlmWireCodec member public func decodeResponse ( response : LlmWireHttpResponse , nowEpochMillis ! : Int64 = 0 , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireResponseState >
+LlmWireCodec member public func decodeResponse ( response : LlmWireHttpResponse , nowEpochMillis ! : Int64 = DateTime . now ( timeZone : TimeZone . UTC ) . toUnixTimeStamp ( ) . toMilliseconds ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireResponseState >
 LlmWireCodec member public func decodeResponse ( source : String , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResponseState
 LlmWireCodec member public func encodeRequest ( request : LlmWireRequest , streaming ! : Bool = false ) : LlmWirePreparedRequest
-LlmWireCodec member public func newHttpStreamDecoder ( statusCode : Int64 , headers ! : Array < LlmWireHeader > = [ ] , limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , nowEpochMillis ! : Int64 = 0 , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireStreamDecoder >
+LlmWireCodec member public func newHttpStreamDecoder ( statusCode : Int64 , headers ! : Array < LlmWireHeader > = [ ] , limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , nowEpochMillis ! : Int64 = DateTime . now ( timeZone : TimeZone . UTC ) . toUnixTimeStamp ( ) . toMilliseconds ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireStreamDecoder >
 LlmWireCodec member public func newRequestBuilder ( model ! : String = "" ) : LlmWireRequestBuilder
 LlmWireCodec member public func newResponsesWebSocketSession ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) ) : LlmWireResponsesWebSocketSession
 LlmWireCodec member public func newStreamDecoder ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireStreamDecoder

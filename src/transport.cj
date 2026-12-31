@@ -108,6 +108,8 @@ public enum LlmWireResult<T> {
 }
 
 public class SseEvent {
+    // An omitted event defaults to "message", distinct from an explicit event: message.
+    internal var hasExplicitName = false
     public let event: String
     public let data: String
     public let id: String
@@ -145,12 +147,9 @@ public class SseDecoder {
     private let maxEventsPerPush: Int64
     private let maxOutputBytesPerPush: Int64
     private let line = ArrayList<Byte>()
-    private let dataLines = ArrayList<String>()
-    private var dataLinesBytes: Int64 = 0
+    private let data = StringBuilder()
     private var eventType = ""
-    private var eventTypeBytes: Int64 = 0
     private var lastEventId = ""
-    private var lastEventIdBytes: Int64 = 0
     private var lastRetry: ?Int64 = None
     private var hasDataField = false
     private var eventBytes: Int64 = 0
@@ -177,17 +176,20 @@ public class SseDecoder {
             for (byte in chunk) {
                 if (sawCarriageReturn) {
                     sawCarriageReturn = false
-                    if (byte == 10) {
-                        eventBytes++
-                        enforceLimits(output)
-                        processLine(output)
-                        continue
-                    }
-                    processLine(output)
+                    if (byte != 10) { processLine(output) }
                 }
-                if (byte == 13) { eventBytes++; enforceLimits(output); sawCarriageReturn = true }
-                else if (byte == 10) { eventBytes++; enforceLimits(output); processLine(output) }
-                else { line.add(byte); eventBytes++; enforceLimits(output) }
+                // CRLF uses two bytes of the same event; a lone CR closes the previous line.
+                if (eventBytes >= maxEventBytes) {
+                    throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_event_too_large", "SSE event exceeds configured limit")
+                }
+                eventBytes++
+                if (byte == 13) {
+                    sawCarriageReturn = true
+                } else if (byte == 10) {
+                    processLine(output)
+                } else {
+                    appendLineByte(byte)
+                }
             }
             LlmWireResult.Ok(output.toArray())
         } catch (error: LlmWireError) { failed = true; LlmWireResult.Err(error) }
@@ -210,7 +212,6 @@ public class SseDecoder {
     }
 
     private func processLine(output: ArrayList<SseEvent>): Unit {
-        enforceLimits(output)
         var raw = String.fromUtf8(line.toArray())
         line.clear()
         if (firstLine) {
@@ -219,15 +220,14 @@ public class SseDecoder {
         }
         if (raw == "") {
             if (hasDataField) {
-                let builder = StringBuilder()
-                for (index in 0..dataLines.size) {
-                    if (index > 0) { builder.append("\n") }
-                    builder.append(dataLines[index])
-                }
-                let emitted = SseEvent(if (eventType == "") { "message" } else { eventType }, builder.toString(), lastEventId, lastRetry)
-                pushOutputBytes += Int64(emitted.data.toArray().size + emitted.event.toArray().size + emitted.id.toArray().size)
+                if (output.size >= maxEventsPerPush) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_output_too_large", "SSE push produced too many events") }
+                let name = if (eventType == "") { "message" } else { eventType }
+                let size = data.size + name.size + lastEventId.size
+                checkOutputBudget(size, pushOutputBytes)
+                pushOutputBytes += size
+                let emitted = SseEvent(name, data.toString(), lastEventId, lastRetry)
+                emitted.hasExplicitName = eventType != ""
                 output.add(emitted)
-                enforceLimits(output)
             }
             resetEvent()
             return
@@ -242,26 +242,38 @@ public class SseDecoder {
         }
         if (value.startsWith(" ")) { value = value[1..] }
         match (name) {
-            case "data" => hasDataField = true; dataLines.add(value); dataLinesBytes += Int64(value.toArray().size)
-            case "event" => eventType = value; eventTypeBytes = Int64(value.toArray().size)
-            case "id" => if (!value.contains("\u{0000}")) { lastEventId = value; lastEventIdBytes = Int64(value.toArray().size) }
+            case "data" =>
+                // The dispatch may be in a later push, but cannot exceed a whole push's budget.
+                let separator = if (hasDataField) { 1 } else { 0 }
+                checkOutputBudget(value.size + separator, data.size)
+                if (hasDataField) { data.append("\n") }
+                data.append(value)
+                hasDataField = true
+            case "event" => eventType = value
+            case "id" => if (!value.contains("\u{0000}")) { lastEventId = value }
             case "retry" => match (parseSseRetryMillis(value)) { case Some(found) => lastRetry = Some(found); case None => () }
             case _ => ()
         }
-        enforceLimits(output)
     }
 
-    private func enforceLimits(output: ArrayList<SseEvent>): Unit {
-        if (eventBytes > maxEventBytes) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_event_too_large", "SSE event exceeds configured limit") }
-        if (line.size > maxLineBytes) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_line_too_large", "SSE line exceeds configured limit") }
-        let retained = Int64(line.size) + dataLinesBytes + eventTypeBytes + lastEventIdBytes
-        if (retained > maxBufferedBytes) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_buffer_too_large", "SSE parser retention exceeds configured limit") }
-        if (output.size > maxEventsPerPush) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_output_too_large", "SSE push produced too many events") }
-        if (pushOutputBytes > maxOutputBytesPerPush) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_output_bytes_too_large", "SSE push produced too many output bytes") }
+    private func checkOutputBudget(extra: Int64, used: Int64): Unit {
+        let remaining = maxOutputBytesPerPush - used
+        if (extra > remaining) {
+            throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_output_bytes_too_large", "SSE push produced too many output bytes")
+        }
+    }
+
+    private func appendLineByte(byte: Byte): Unit {
+        if (line.size >= maxLineBytes) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_line_too_large", "SSE line exceeds configured limit") }
+        // Parsing replaces the raw line with a smaller field, including any joined LF.
+        let retained = line.size + data.size + eventType.size + lastEventId.size
+        if (retained >= maxBufferedBytes) { throw LlmWireError(LlmWireErrorKind.LimitExceeded, "llm.sse_buffer_too_large", "SSE parser retention exceeds configured limit") }
+        line.add(byte)
     }
 
     private func resetEvent(): Unit {
-        dataLines.clear(); dataLinesBytes = 0; eventType = ""; eventTypeBytes = 0
+        if (hasDataField) { data.reset() }
+        eventType = ""
         hasDataField = false; eventBytes = 0
     }
 }
@@ -279,15 +291,19 @@ public func parseRetryAfterMillis(value: String, nowEpochMillis: Int64): ?Int64 
     }
 }
 
+func mergeRetryAfter(previous: ?Int64, raw: String, nowEpochMillis: Int64): ?Int64 {
+    match (parseRetryAfterMillis(raw, nowEpochMillis)) {
+        case Some(value) => Some(max(previous ?? 0, value))
+        case None => previous
+    }
+}
+
 public func extractRetryAfterMillis(headers: String, nowEpochMillis: Int64): ?Int64 {
     var result: ?Int64 = None
     for (line in headers.replace("\r\n", "\n").split("\n")) {
         let trimmed = line.trimAscii()
         if (trimmed.toAsciiLower().startsWith("retry-after:")) {
-            match (parseRetryAfterMillis(trimmed[12..], nowEpochMillis)) {
-                case Some(value) => result = match (result) { case Some(current) => Some(max(current, value)); case None => Some(value) }
-                case None => ()
-            }
+            result = mergeRetryAfter(result, trimmed[12..], nowEpochMillis)
         }
     }
     result
@@ -308,11 +324,21 @@ public func readLlmHttpBody(stream: InputStream, declaredSize: ?Int64, maxBytes:
     }
     try {
         let output = ArrayList<Byte>(); let buffer = Array<Byte>(8192, repeat: 0)
+        let expected = declaredSize ?? maxBytes
         while (true) {
             let count = stream.read(buffer)
             if (count <= 0) { break }
-            if (Int64(output.size) + count > maxBytes) { return llmFailure<Array<Byte>>(LlmWireErrorKind.BodyLimit, "llm.body_too_large", "provider response exceeds configured limit") }
+            let remaining = expected - output.size
+            if (count > remaining) {
+                if (count > maxBytes - output.size) {
+                    return llmFailure<Array<Byte>>(LlmWireErrorKind.BodyLimit, "llm.body_too_large", "provider response exceeds configured limit")
+                }
+                return llmFailure<Array<Byte>>(LlmWireErrorKind.Transport, "llm.body_length_mismatch", "response exceeds declared length")
+            }
             for (index in 0..count) { output.add(buffer[index]) }
+        }
+        if (declaredSize.isSome() && output.size != expected) {
+            return llmFailure<Array<Byte>>(LlmWireErrorKind.Transport, "llm.body_length_mismatch", "response ended before declared length")
         }
         LlmWireResult.Ok(output.toArray())
     } catch (error: Exception) { llmFailure<Array<Byte>>(LlmWireErrorKind.Transport, "llm.body_read_failed", error.message) }

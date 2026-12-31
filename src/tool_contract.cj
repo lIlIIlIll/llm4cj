@@ -105,10 +105,12 @@ internal func toolInputTypeFormValid(value: JsonNode): Bool {
     match (value.wireKind) {
         case WireJsonKind.Text => toolInputTypeKnown(value.text)
         case WireJsonKind.List =>
-            for (entry in value.items) {
-                match (entry.wireKind) {
-                    case WireJsonKind.Text => if (!toolInputTypeKnown(entry.text)) { return false }
-                    case _ => return false
+            let array = value.asArray()
+            let types = HashSet<String>()
+            for (index in 0..array.size()) {
+                let entry = array.get(index).getOrThrow()
+                if (entry.wireKind != WireJsonKind.Text || !toolInputTypeKnown(entry.text) || !types.add(entry.text)) {
+                    return false
                 }
             }
             true

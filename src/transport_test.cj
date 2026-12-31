@@ -161,6 +161,50 @@ class TestStandardDialect <: LlmWireDialect {
 @Test
 class Llm4CjV02Tests {
     @TestCase
+    func httpBodyRequiresExactDeclaredStreamLength() {
+        for (declared in [0, 2, 4]) {
+            let body = ByteBuffer()
+            body.write("abc".toArray())
+            match (readLlmHttpBody(body, Some(declared), 4)) {
+                case LlmWireResult.Err(error) =>
+                    @Expect(error.code, "llm.body_length_mismatch")
+                    @Expect(error.kind, LlmWireErrorKind.Transport)
+                case _ => @Fail("incorrect declared length accepted")
+            }
+        }
+        @Expect(streamRegressionValue(readLlmHttpBody(ByteBuffer(), Some(0), 1)).size, 0)
+        let unknown = ByteBuffer()
+        unknown.write("你".toArray())
+        @Expect(String.fromUtf8(streamRegressionValue(readLlmHttpBody(unknown, None, 3))), "你")
+    }
+
+    @TestCase
+    func sseBudgetsIncludeUtf8JoinedLinesAndPersistentId() {
+        let packet = "id: a\nevent: x\ndata:\ndata: 你\ndata:\n\n"
+        let exact = SseDecoder(maxOutputBytesPerPush: 7)
+        let value = streamRegressionValue(exact.push(packet))[0]
+        @Expect(value.data, "\n你\n")
+        @Expect(value.event, "x")
+        @Expect(value.id, "a")
+        for ((limit, input) in [(6, packet), (15, "data:x\n\ndata:y\n\n"), (1, "data:\ndata:\ndata:\n")]) {
+            let decoder = SseDecoder(maxOutputBytesPerPush: limit)
+            match (decoder.push(input)) {
+                case LlmWireResult.Err(error) => @Expect(error.code, "llm.sse_output_bytes_too_large")
+                case _ => @Fail("SSE output budget exceeded")
+            }
+            @Expect(decoder.finish().isOk(), false)
+        }
+        let buffered = SseDecoder(maxBufferedBytes: 5)
+        match (buffered.push("data:\ndata:\ndata:\n")) {
+            case LlmWireResult.Err(error) => @Expect(error.code, "llm.sse_buffer_too_large")
+            case _ => @Fail("joined line feeds must count towards retained data")
+        }
+        let split = SseDecoder(maxOutputBytesPerPush: 8)
+        @Expect(streamRegressionValue(split.push("data:x\n\ndata:y\n")).size, 1)
+        @Expect(streamRegressionValue(split.push("\n"))[0].data, "y")
+    }
+
+    @TestCase
     func t001DefaultRequestEncodesAllBuiltInDialects() {
         let codecs = [
             LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()),
@@ -3005,8 +3049,16 @@ class Llm4CjV02Tests {
     func t073TransportAndCodecHelpersCoverBothSidesOfEveryDecision() {
         @Expect(responseHeader([LlmWireHeader("x-request-id", "id")], ["request-id", "x-request-id"]), "id")
         @Expect(responseHeader([], ["x-request-id"]), "")
-        @Expect(responseHeaderOption([LlmWireHeader("retry-after", "2")], "retry-after"), Some("2"))
-        @Expect(responseHeaderOption([], "retry-after"), None)
+        let codec = openAiChatCodec(openAiChatModelProfile("test"))
+        let absent: Array<LlmWireHeader> = []
+        for (headers in [absent, [LlmWireHeader("retry-after", "2")]]) {
+            match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(429, headers, [])))) {
+                case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
+                    let expected: ?Int64 = if (headers.isEmpty()) { None } else { Some(2000) }
+                    @Expect(failure.retryAfterMillis, expected)
+                case _ => @Fail("expected HTTP failure")
+            }
+        }
         for ((status, expected) in [(408, true), (409, true), (429, true), (500, true), (499, false), (200, false)]) {
             @Expect(httpStatusRetryable(status), expected)
         }

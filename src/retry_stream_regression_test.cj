@@ -6,6 +6,65 @@ import std.unittest.testmacro.*
 @Test
 class RetryStreamRegressionTests {
     @TestCase
+    func httpRetryDateUsesCurrentTimeUnlessExplicitlySupplied() {
+        let codec = openAiChatCodec(openAiChatModelProfile("test"))
+        let headers = [LlmWireHeader("Retry-After", "Sun, 06 Nov 1994 08:49:37 GMT")]
+        let response = LlmWireHttpResponse(429, headers, [])
+        match (streamRegressionValue(codec.decodeResponse(response))) {
+            case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
+                @Expect(failure.retryAfterMillis, Some(0))
+            case _ => @Fail("HTTP 429 must be a failure")
+        }
+        match (streamRegressionValue(codec.decodeResponse(response, nowEpochMillis: 0))) {
+            case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
+                @Expect(failure.retryAfterMillis, Some(784111777000))
+            case _ => @Fail("explicit epoch must be respected")
+        }
+        let decoder = streamRegressionValue(codec.newHttpStreamDecoder(429, headers: headers))
+        match (streamRegressionValue(decoder.finish()).terminal) {
+            case Some(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.retryAfterMillis, Some(0))
+            case _ => @Fail("missing HTTP failure")
+        }
+    }
+
+    @TestCase
+    func httpFailureSurvivesCancelAndUsesLargestValidRetry() {
+        let codec = openAiChatCodec(openAiChatModelProfile("test"))
+        let headers = [LlmWireHeader("retry-after", "bad"), LlmWireHeader("Retry-After", "1"),
+            LlmWireHeader("RETRY-AFTER", "Sun, 06 Nov 1994 08:49:40 GMT"), LlmWireHeader("retry-after", "2"),
+            LlmWireHeader("retry-after", "invalid"), LlmWireHeader("x-request-id", "request")]
+        let now: Int64 = 784111777000
+        let body = #"{"error":{"message":"slow","type":"rate_limit"}}"#
+        match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(429, headers, body.toArray()), nowEpochMillis: now))) {
+            case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
+                @Expect(failure.retryAfterMillis, Some(3000))
+            case _ => @Fail("missing fixed HTTP failure")
+        }
+        let decoder = streamRegressionValue(codec.newHttpStreamDecoder(429, headers: headers, nowEpochMillis: now))
+        let _ = streamRegressionValue(decoder.push(body))
+        let first = streamRegressionValue(decoder.finish()).terminal.getOrThrow()
+        for (terminal in [first, streamRegressionValue(decoder.cancel()), streamRegressionValue(decoder.cancel())]) {
+            match (terminal) {
+                case LlmWireTerminal.ProviderFailed(failure) =>
+                    @Expect(failure.httpStatus, Some(429))
+                    @Expect(failure.providerRequestId, "request")
+                    @Expect(failure.retryAfterMillis, Some(3000))
+                    @Expect(failure.message, "slow")
+                case _ => @Fail("cancel replaced the HTTP failure")
+            }
+        }
+        @Expect(decoder.finish().isOk(), false)
+        @Expect(decoder.push(body).isOk(), false)
+        let early = streamRegressionValue(codec.newHttpStreamDecoder(429))
+        for (_ in 0..2) {
+            match (streamRegressionValue(early.cancel())) {
+                case LlmWireTerminal.Cancelled(_) => @Expect(early.finish().isOk(), false)
+                case _ => @Fail("cancel before finish must remain cancelled")
+            }
+        }
+    }
+
+    @TestCase
     func retryDecimalThresholdAndSaturatedSuffixRemainStrict() {
         for ((text, expected) in [
             ("9223372036854775799", 9223372036854775799),

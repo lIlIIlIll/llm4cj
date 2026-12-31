@@ -26,7 +26,11 @@ Responses 只有 completed choice 强制所有 item、part 与 function argument
 
 usage 的流式值不能被统一求和。`LlmWireDialectContract.usageMergeStyle` 明确选择 present-field replacement、monotonic absolute counters 或 delta accumulation；monotonic 回退、负数和溢出都会失败。固定与流式终态最终都通过同一 canonical assembler，离线样本对照完整语义，不能用两个路径彼此相等替代独立预期值。
 
-`parseRetryAfterMillis` 支持 delta-seconds、IMF-fixdate、RFC 850 和 asctime；多个 `Retry-After` 由 `extractRetryAfterMillis` 选择较大的有效值。RFC850 当前年份使用常数时间 civil-date 换算，任意 `Int64` 时间输入不会触发逐年循环。
+`parseRetryAfterMillis` 支持 delta-seconds、IMF-fixdate、RFC 850 和 asctime。固定和流式 HTTP 解码与 `extractRetryAfterMillis` 一样，忽略非法 `Retry-After`，在多个有效值中取最大等待毫秒数。HTTP 解码默认使用解码响应或创建流解码器时的系统时间；显式 `nowEpochMillis: 0` 表示 Unix 纪元。非 2xx 响应 `finish()` 得到的失败终态会由后续 `cancel()` 原样返回。
+
+`readLlmHttpBody` 的 `declaredSize` 是当前输入流的准确字节数，提前 EOF 或多读均返回 `llm.body_length_mismatch`。若流已经解压且解压后长度未知，传 `None`，不要使用压缩前的 Content-Length。`maxBytes` 始终生效。
+
+SSE 输出预算按 UTF-8 字节计算，包含多行 `data` 间的换行、事件名和沿用的 ID，派发前检查。Messages 的非空 `event:` 必须与 JSON `type` 一致，否则返回 `llm.messages_event_type_mismatch`；仍支持只含 `data:` 的事件。
 
 `LlmWireStreamLimits.maxRetainedStateBytes` 约束 ID、model、native payload 和累计语义等 decoder 保留状态。done-only tool arguments 与 terminal-only canonical output 同样计入调用方配置的 semantic limits。SSE `retry` 只接受原始字段值中的 ASCII 数字，不修剪额外空白；数字超过 `Int64` 后按既有策略饱和，但仍检查剩余全部字符，因此超长数字后的字母、符号或非 ASCII 数字使字段无效。RFC850 两位年份相对调用方传入的当前时间应用 50 年规则。
 

@@ -1,5 +1,7 @@
 # 错误与限制
 
+JSON Schema 的 `type` 数组和 `required` 数组必须各自包含唯一的字符串。重复项属于不支持的 Schema，工具参数校验返回 `llm.tool_schema_unsupported`，结构化输出返回 `UnsupportedSchema`。`ValidateSupportedSubset` 仍优先报告能证明的实例违规。
+
 `LlmWireErrorKind` 区分 `InvalidWire`、`InvalidRequest`、`Unsupported`、`InvalidState`、`Http`、`BodyLimit`、`LimitExceeded`、`Sse`、`Cancelled`、`Deadline` 与 `Transport`。wire-valid provider failure 进入 `LlmWireTerminal.ProviderFailed(LlmWireFailure)`，不会伪装成 JSON 或传输异常。错误码是稳定诊断键，消息用于人类阅读。
 
 已知字段缺失、类型不符、整数非法、溢出或非法事件顺序属于 `InvalidWire`。合法 provider 数据若包含库无法安全表示的未知语义 block/event，则属于 `Unsupported`；decoder 不会返回丢失语义的 `Completed`。只有明确标记为不影响回答语义的 metadata 事件可以忽略。

@@ -30,6 +30,16 @@ private func outputSchema(schema: String): LlmWireStructuredOutput {
 @Test
 class StructuredOutputTest {
     @TestCase
+    func duplicateSchemaNamesDoNotCertifyStructuredOutput() {
+        for (schema in [#"{"type":["object","object"]}"#, #"{"required":["v","v"]}"#]) {
+            let request = outputRequest(outputSchema(schema))
+            for (mode in [LlmWireToolInputValidationMode.Strict, LlmWireToolInputValidationMode.ValidateSupportedSubset]) {
+                @Expect(outputKind(extractStructuredOutput(outputReply(#"{"v":1}"#), request, mode: mode)), "UnsupportedSchema")
+            }
+        }
+    }
+
+    @TestCase
     func preservesRawTextAndAcceptsSchemaArraysAndScalars() {
         let raw = " \n{\"answer\": 2}\t"
         let result = outputResult(extractStructuredOutput(outputReply(raw), outputRequest(LlmWireStructuredOutput.JsonObject)))

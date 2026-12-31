@@ -179,7 +179,7 @@ public class LlmWireStreamDecoder {
     private let maxErrorBodyBytes: Int64
     private let nowEpochMillis: Int64
     private let errorBody = ArrayList<Byte>()
-    private var finished = false
+    private var finalTerminal: ?LlmWireTerminal = None
     private var failed: ?LlmWireError = None
 
     init(
@@ -203,7 +203,7 @@ public class LlmWireStreamDecoder {
 
     public func push(chunk: Array<Byte>): LlmWireResult<LlmWireStreamUpdate> {
         match (failed) { case Some(_) => return LlmWireResult.Err(streamFailedError()); case None => () }
-        if (finished) { return LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidState, "llm.stream_closed", "stream decoder is closed"), codec, LlmTransportPhase.StreamFraming)) }
+        if (finalTerminal.isSome()) { return LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidState, "llm.stream_closed", "stream decoder is closed"), codec, LlmTransportPhase.StreamFraming)) }
         if (statusCode < 200 || statusCode >= 300) {
             if (Int64(chunk.size) > maxErrorBodyBytes - Int64(errorBody.size)) {
                 let error = withCodecContext(LlmWireError(LlmWireErrorKind.BodyLimit, "llm.body_too_large", "provider error body exceeds configured limit"), codec, LlmTransportPhase.WireDecode)
@@ -222,14 +222,15 @@ public class LlmWireStreamDecoder {
 
     public func finish(): LlmWireResult<LlmWireStreamUpdate> {
         match (failed) { case Some(_) => return LlmWireResult.Err(streamFailedError()); case None => () }
-        if (finished) { return LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidState, "llm.stream_closed", "stream decoder is closed"), codec, LlmTransportPhase.StreamFraming)) }
-        finished = true
+        if (finalTerminal.isSome()) { return LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidState, "llm.stream_closed", "stream decoder is closed"), codec, LlmTransportPhase.StreamFraming)) }
         if (statusCode < 200 || statusCode >= 300) {
             return match (decodeHttpResponse(codec, LlmWireHttpResponse(statusCode, headers, errorBody.toArray()), nowEpochMillis)) {
-                case LlmWireResult.Ok(LlmWireResponseState.Terminal(value)) => LlmWireResult.Ok(LlmWireStreamUpdate(
-                    events: terminalEvents(value), terminal: Some(value)
-                ))
-                case LlmWireResult.Ok(_) => LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidWire, "llm.stream_terminal_missing", "HTTP error response did not produce a terminal"), codec, LlmTransportPhase.WireDecode))
+                case LlmWireResult.Ok(LlmWireResponseState.Terminal(value)) =>
+                    finalTerminal = Some(value)
+                    LlmWireResult.Ok(LlmWireStreamUpdate(events: terminalEvents(value), terminal: finalTerminal))
+                case LlmWireResult.Ok(_) =>
+                    let error = withCodecContext(LlmWireError(LlmWireErrorKind.InvalidWire, "llm.stream_terminal_missing", "HTTP error response did not produce a terminal"), codec, LlmTransportPhase.WireDecode)
+                    failed = Some(error); LlmWireResult.Err(error)
                 case LlmWireResult.Err(error) => failed = Some(error); LlmWireResult.Err(error)
             }
         }
@@ -241,8 +242,8 @@ public class LlmWireStreamDecoder {
                 match (feed(events)) {
                     case LlmWireResult.Err(error) => LlmWireResult.Err(error)
                     case LlmWireResult.Ok(update) => try {
-                        let value = protocol.finishTransport()
-                        LlmWireResult.Ok(LlmWireStreamUpdate(events: update.events, terminal: Some(value)))
+                        finalTerminal = Some(protocol.finishTransport())
+                        LlmWireResult.Ok(LlmWireStreamUpdate(events: update.events, terminal: finalTerminal))
                     } catch (error: LlmWireError) { let contextual = withObservedUsage(error, protocol.observedUsage()); failed = Some(contextual); LlmWireResult.Err(contextual) }
                 }
         }
@@ -250,7 +251,8 @@ public class LlmWireStreamDecoder {
 
     public func cancel(): LlmWireResult<LlmWireTerminal> {
         match (failed) { case Some(_) => return LlmWireResult.Err(streamFailedError()); case None => () }
-        try { let value = protocol.cancel(); finished = true; LlmWireResult.Ok(value) }
+        if (let Some(value) <- finalTerminal) { return LlmWireResult.Ok(value) }
+        try { let value = protocol.cancel(); finalTerminal = Some(value); LlmWireResult.Ok(value) }
         catch (error: LlmWireError) { let contextual = withCodecContext(error, codec, LlmTransportPhase.SemanticAssembly); failed = Some(contextual); LlmWireResult.Err(contextual) }
     }
 
@@ -1107,9 +1109,15 @@ class MessagesStreamDecoder <: StreamLifecycle & WireProtocolStreamDecoder {
 
     public func push(event: SseEvent): LlmWireStreamUpdate { guardedPush(codec, { => budget.inputEvent(); pushActive(event) }) }
     private func pushActive(event: SseEvent): LlmWireStreamUpdate {
+        if (event.hasExplicitName && (event.data == "" || event.data == "[DONE]")) {
+            invalidWire("llm.json_invalid", "named Messages event requires a JSON payload", provider: codec.provider)
+        }
         if (!beforePush(event) || event.data == "" || event.data == "[DONE]") { return LlmWireStreamUpdate() }
         let root = wireObject(parseWireJson(event.data), "Messages stream event", provider: codec.provider)
         let kind = wireRequiredString(root, "type", provider: codec.provider)
+        if (event.hasExplicitName && event.event != kind) {
+            invalidWire("llm.messages_event_type_mismatch", "Messages SSE event name differs from JSON type", provider: codec.provider)
+        }
         match (kind) {
             case "message_start" =>
                 rejectMessagesUsageFieldPlacement(codec, root)

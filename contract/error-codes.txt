@@ -26,6 +26,7 @@ llm.audio_replay_position_invalid
 llm.audio_structured_output_unsupported
 llm.audio_too_large
 llm.audio_voice_unsupported
+llm.body_length_mismatch
 llm.body_limit_invalid
 llm.body_read_failed
 llm.body_too_large
@@ -132,6 +133,7 @@ llm.messages_delta_after_stop
 llm.messages_delta_out_of_phase
 llm.messages_delta_type_mismatch
 llm.messages_delta_without_start
+llm.messages_event_type_mismatch
 llm.messages_refusal_details_missing
 llm.messages_required
 llm.messages_start_duplicate
