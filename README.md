@@ -14,11 +14,11 @@
 
 ## 快速开始
 
-`v0.3.0` 要求 Cangjie `>= 1.1.0`。`LlmWireJson` 的实现已切换到随包分发的 [Oros JSON](https://github.com/lIlIIlIll/oros/tree/80f3672163febec4314ac1713a42d0351e4343a3/src/core/src/json)，无需另装 JSON 库。发布前可从相邻 checkout 以固定本地路径验证：
+候选版 `v0.3.0-rc1` 要求 Cangjie `>= 1.1.0`，包含[相对 v0.2 的不兼容变更](docs/migrating-from-v0.2.md)。`LlmWireJson` 已切换到随包分发的 [Oros JSON](https://github.com/lIlIIlIll/oros/tree/80f3672163febec4314ac1713a42d0351e4343a3/src/core/src/json)，无需另装 JSON 库。试用时固定 Git 标签：
 
 ```toml
 [dependencies]
-llm4cj = { path = "../llm4cj" }
+llm4cj = { git = "https://github.com/lIlIIlIll/llm4cj.git", tag = "v0.3.0-rc1" }
 ```
 
 下面的完整程序完全离线。它从推荐的 Responses dialect 开始，编码请求、解码成功终态并打印文本。

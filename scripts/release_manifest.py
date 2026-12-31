@@ -73,6 +73,8 @@ api_compatibility = json.loads(args.api_compatibility.read_text(encoding="utf-8"
 evidence = {
     "package": "llm4cj",
     "version": args.version,
+    "packageVersion": args.version.split("-rc", 1)[0],
+    "prerelease": "-rc" in args.version,
     "tag": f"v{args.version}",
     "sourceCommit": args.source_commit,
     "dependencies": {"oros": {

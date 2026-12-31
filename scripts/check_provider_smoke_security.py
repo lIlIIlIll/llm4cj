@@ -84,6 +84,13 @@ with tempfile.TemporaryDirectory() as raw:
     skipped = json.loads(report.read_text())
     if skipped["providerSmoke"] != {"status": "skipped", "artifactCount": 0} or "provider smoke" in skipped["gates"]:
         raise SystemExit("release claimed unrequested live evidence")
+    rc = manifest.copy()
+    rc[rc.index("--version") + 1] = "0.3.0-rc1"
+    subprocess.run(rc, check=True)
+    candidate_report = json.loads(report.read_text())
+    if (candidate_report["tag"] != "v0.3.0-rc1" or candidate_report["packageVersion"] != "0.3.0"
+            or not candidate_report["prerelease"] or skipped["prerelease"]):
+        raise SystemExit("release manifest confused a candidate with a stable release")
     evidence = temp / "evidence"
     evidence.mkdir()
     for name in names:

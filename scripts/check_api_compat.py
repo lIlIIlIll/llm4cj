@@ -74,7 +74,7 @@ def candidate_source_dirty(candidate: str, sources: dict[str, str]) -> bool:
     )
 
 
-def compatibility_report(report: dict[str, object]) -> None:
+def compatibility_report(report: dict[str, object], candidate_tag: str | None = None) -> None:
     candidate = git("rev-parse", "HEAD").strip()
     report["candidateCommit"] = candidate
     sources = current_sources()
@@ -90,7 +90,14 @@ def compatibility_report(report: dict[str, object]) -> None:
     )
     commits = {tag: git("rev-parse", f"{tag}^{{commit}}").strip() for tag in stable_tags}
     candidate_tags = [tag for tag in stable_tags if commits[tag] == candidate]
-    report["candidateTag"] = candidate_tags[0] if candidate_tags else None
+    if candidate_tag is not None:
+        if not re.fullmatch(re.escape(f"v{current_version}") + r"(?:-rc[1-9][0-9]*)?", candidate_tag):
+            raise SystemExit("candidate tag does not match the package version")
+        if dirty or git("rev-parse", "--verify", f"refs/tags/{candidate_tag}^{{commit}}").strip() != candidate:
+            raise SystemExit("candidate tag does not match the clean candidate commit")
+        report["candidateTag"] = candidate_tag
+    else:
+        report["candidateTag"] = candidate_tags[0] if candidate_tags else None
     baselines = [tag for tag in stable_tags if dirty or commits[tag] != candidate]
     if not baselines:
         raise SystemExit("public API compatibility check requires a previous stable release tag")
@@ -122,6 +129,7 @@ def compatibility_report(report: dict[str, object]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--candidate-tag")
     args = parser.parse_args(argv)
     report = {
         "scope": "stable llm4cj package only",
@@ -133,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidateSourceDirty": None,
     }
     try:
-        compatibility_report(report)
+        compatibility_report(report, args.candidate_tag)
     except (SystemExit, subprocess.CalledProcessError, KeyError, ValueError) as error:
         report["error"] = str(error)
         raise
