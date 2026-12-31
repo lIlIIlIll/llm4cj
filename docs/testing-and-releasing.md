@@ -49,7 +49,7 @@ python3 scripts/check_contract.py
 
 同一 manifest 的 `public_checks` 注册 schema、structured output、显式缓存、音频、transcript 分支及请求能力报告 fixture，全部纳入精确 fixture digest。`check-cache` 固定调用 `scripts/check_cache_fixtures.py` 并复用刚构建的公共 probe；20 个缓存场景各自比较 direct、restore、builder 与独立完整 oracle，共 60 次比较，再核对路径一致性。`check-transcript-branches` 固定调用 `scripts/check_transcript_branch_fixtures.py`，比较三个原生 dialect 的 9 份完整请求与 headers，以及 prefix snapshot、还原结果和源数据不变性。`check-capabilities` 通过同一个公共 probe 比较手写报告 oracle、重复检查顺序、静态拒绝和 materialize 的 resolver/时钟边界。runner 不接受任意命令或脚本路径。
 
-手动运行 `Release` workflow 时，填写已存在的 tag。`provider_smoke_run_id` 可选：
+从受保护的 `main` 手动运行 `Release` workflow，填写指向本次 `main` 提交的现有 tag。工作流只检出该提交，运行门禁前核对 tag 指向，发布前再次确认远端 tag 未变化。`provider_smoke_run_id` 可选：
 
 - 留空：无需 `PROVIDER_SMOKE_CONFIG`，不下载真实 API 证据。`release-manifest.json` 中 `providerSmoke.status` 为 `skipped`，产物数为 0，`gates` 不列入 `provider smoke`。
 - 填写：先在受保护的 `main` 上运行 Provider Smoke。Release 验证 run 来自 `provider-smoke.yml`、事件为 `workflow_dispatch`、分支为 `main`、head SHA 与 tag 一致、状态为成功，并核对六份产物的来源、摘要和结果。验证失败阻止发布，不回退到跳过。成功时记录 `passed`、run ID、workflow ID、路径和产物摘要。

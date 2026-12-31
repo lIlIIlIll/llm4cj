@@ -26,4 +26,4 @@ func inspect(codec: LlmWireCodec, request: LlmWireRequest): Unit {
 
 `complete` 只表示本轮静态检查完成。报告不证明实际写出的 body 大小、调用方 headers、resolver 的返回值或 materialize 时的外部条件。应用仍须调用 `encodeRequest` 和 `materialize`，并处理它们的拒绝；报告不提供发送许可。
 
-音频 replay 的时钟由 `materialize(nowEpochSeconds: Some(now))` 显式提供。缺少时钟不会变成可由 resolver 放行的 Unknown；静态报告可能完整且无诊断，而 materialize 仍以 `llm.audio_replay_clock_required` 或 `llm.audio_replay_expired` 拒绝。此新增 API 纳入 v0.3.0，不改变严格发送入口。
+音频 replay 的时钟由 `materialize(nowEpochSeconds: Some(now))` 显式提供。缺少时钟不会变成可由 resolver 放行的 Unknown；静态报告可能完整且无诊断，而 materialize 仍以 `llm.audio_replay_clock_required` 或 `llm.audio_replay_expired` 拒绝。此新增 API 纳入尚未发布的 v0.3.0，不改变严格发送入口。

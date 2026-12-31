@@ -1,6 +1,6 @@
 # Responses custom tools
 
-0.3.0 支持 Responses 原生 custom tools。输入是原始字符串，例如代码、SQL 或自然语言，`"{}"` 仍是 `LlmWireToolArguments.Text("{}")`，不会被转换成 JSON 参数。库负责 wire、关联和回放；应用负责执行工具与 grammar 校验。
+未发布的 0.3.0 支持 Responses 原生 custom tools。输入是原始字符串，例如代码、SQL 或自然语言，`"{}"` 仍是 `LlmWireToolArguments.Text("{}")`，不会被转换成 JSON 参数。库负责 wire、关联和回放；应用负责执行工具与 grammar 校验。
 
 ```cangjie
 import llm4cj.*

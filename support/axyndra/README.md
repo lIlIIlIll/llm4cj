@@ -40,7 +40,7 @@ llm4cj checkout only in that temporary dependency manifest, and builds/tests
 All manifests and lock files pin published llm4cj source commit
 `b8bd5b6fd41349900a3806212c63f62694379385`. The `--git-pin` gate resolves and
 builds that Git dependency directly; the default mode uses a temporary local
-path for development. This historical pin is not the v0.3.0 tag. Recovery
+path for development. The v0.3.0 release tag is pending publication. Recovery
 uses `feat/ordered-transcript-issue-27`; the wiped local implementation's original
 commit is not reused or claimed to be remotely available.
 

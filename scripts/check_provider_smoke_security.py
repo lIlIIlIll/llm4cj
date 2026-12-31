@@ -22,6 +22,9 @@ if "ref: ${{ inputs.candidate_sha }}" in workflow:
     raise SystemExit("provider smoke must not checkout candidate-controlled code in the secret-bearing job")
 
 release_required = [
+    "if: github.ref == 'refs/heads/main' && github.ref_protected",
+    "ref: ${{ github.sha }}",
+    'test "$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")" = "$GITHUB_SHA"',
     "Verify provider smoke run provenance",
     "scripts/verify_provider_smoke_run.py",
     "PROVIDER_SMOKE_PROVENANCE:",
