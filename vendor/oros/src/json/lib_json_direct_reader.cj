@@ -562,7 +562,8 @@ class JsonDirectReader <: JsonReader & GeneratedReadStateV1Owner {
                     fail("Unexpected token")
                 }
                 if (!materialize) { source.skipJsonNumberLiteral(); return None }
-                let number = source.scanNumber()
+                // llm4cj: DOM round trips must preserve every numeric lexeme.
+                let number = source.scanNumber(preserveNegativeZero: true)
                 let node: JsonNode = if (number.literal.isEmpty()) { JsonIntValue(number.integer) }
                     else { parsedWideNode(number.literal) }
                 Some(node)

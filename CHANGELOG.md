@@ -4,7 +4,7 @@ All notable changes are recorded here.
 
 ## [0.3.0] - Unreleased
 
-- Replace the yjson dependency with the pinned Oros JSON source and its pure Cangjie dependencies. Keep the public `LlmWireJson` boundary, exact number literals and bounded streaming writes.
+- Replace the yjson dependency with the pinned Oros JSON source and its pure Cangjie dependencies. Keep the public `LlmWireJson` boundary and bounded streaming writes. Patch the bundled DOM reader to preserve `-0` in scalars, objects and arrays.
 
 - Add bounded deterministic request capability reports shared with strict validation, including custom tools, cache positions and audio checks; keep resolver, clock and header decisions at materialization.
 

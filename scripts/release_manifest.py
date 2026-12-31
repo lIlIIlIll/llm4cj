@@ -49,7 +49,10 @@ evidence = {
     "version": args.version,
     "tag": f"v{args.version}",
     "sourceCommit": args.source_commit,
-    "dependencies": {"oros": {"resolvedCommit": args.oros_commit, "path": "vendor/oros"}},
+    "dependencies": {"oros": {
+        "resolvedCommit": args.oros_commit, "path": "vendor/oros",
+        "patches": ["preserve negative-zero lexemes in scalar and array DOM reads"],
+    }},
     "toolchain": {"cjc": args.cjc_version, "cjpm": args.cjpm_version},
     "coverage": coverage(),
     "contracts": {

@@ -298,6 +298,8 @@ class InputCursor {
                 if (after == end) { break }
                 let separator = data[after]
                 if (separator != b']' && separator != b',') { break }
+                // llm4cj: leave signed zero to the lexeme-preserving DOM reader.
+                if (accumulate && token.value == 0 && data[position] == b'-') { break }
                 if (let Some(array) <- items) { array.add(JsonIntValue(token.value)) }
                 position = after + 1
                 if (separator == b']') { index = position; return true }

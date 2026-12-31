@@ -9,7 +9,8 @@ OROS = ROOT / "vendor/oros"
 # https://github.com/lIlIIlIll/oros: src/core/cjpm.toml, src/core/src/oros.cj,
 # production json, serialization, binary, bytes, io, concurrent, time, and licenses.
 REVISION = "80f3672163febec4314ac1713a42d0351e4343a3"
-DIGEST = "6db2d39c747b572ac754c046310c8ef1e777e171ba37fda62fe7b612184c0140"
+# Includes the llm4cj negative-zero patch in lib_json_direct_reader and lib_json_parser_core.
+DIGEST = "52adc637c969497e600ab9c2f644bee717d07908bae1c35fd3300bc1c4cd6909"
 
 manifest = tomllib.loads((ROOT / "cjpm.toml").read_text())
 for section in ("dependencies", "test-dependencies"):
@@ -26,5 +27,5 @@ for path in sorted(files, key=str):
     checksum = hashlib.sha256(path.read_bytes()).hexdigest()
     digest.update(f"{checksum}  {path.relative_to(OROS).as_posix()}\n".encode())
 if digest.hexdigest() != DIGEST:
-    raise SystemExit(f"bundled Oros files differ from {REVISION}")
+    raise SystemExit(f"bundled Oros files differ from the patched {REVISION} snapshot")
 print(REVISION)
