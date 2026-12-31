@@ -30,6 +30,32 @@ def coverage() -> dict[str, float]:
     }
 
 
+def provider_smoke(directory: Path | None, provenance: Path | None, candidate: str) -> dict:
+    if directory is None and provenance is None:
+        return {"status": "skipped", "artifactCount": 0}
+    if directory is None or provenance is None:
+        raise SystemExit("provider smoke requires both evidence and provenance")
+    source = json.loads(provenance.read_text(encoding="utf-8"))
+    if source.get("workflowPath") != ".github/workflows/provider-smoke.yml" or source.get("event") != "workflow_dispatch":
+        raise SystemExit("provider smoke provenance identifies an untrusted workflow")
+    if source.get("headBranch") != "main" or source.get("headSha") != candidate or source.get("conclusion") != "success":
+        raise SystemExit("provider smoke provenance does not match the release candidate")
+    expected = {"openai-responses", "openai-chat", "anthropic-messages", "deepseek-responses", "deepseek-chat", "deepseek-messages"}
+    digests = source.get("artifactDigests")
+    if not isinstance(digests, dict) or set(digests) != {f"provider-smoke-{name}" for name in expected}:
+        raise SystemExit("provider smoke provenance has an incomplete artifact digest set")
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in directory.glob("*.json")]
+    passed = {item.get("dialect") for item in records
+              if item.get("status") == "passed" and item.get("candidate_sha") == candidate}
+    if len(records) != len(expected) or passed != expected:
+        raise SystemExit("provider smoke requires six successful candidate artifacts")
+    return {
+        "status": "passed", "candidateCommit": candidate, "artifactCount": len(records),
+        "runId": source["runId"], "workflowId": source["workflowId"],
+        "workflowPath": source["workflowPath"], "artifactDigests": digests,
+    }
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--version", required=True)
@@ -37,11 +63,11 @@ parser.add_argument("--source-commit", required=True)
 parser.add_argument("--oros-commit", required=True)
 parser.add_argument("--cjc-version", required=True)
 parser.add_argument("--cjpm-version", required=True)
-parser.add_argument("--smoke-evidence", type=Path, required=True)
-parser.add_argument("--smoke-provenance", type=Path, required=True)
+parser.add_argument("--smoke-evidence", type=Path)
+parser.add_argument("--smoke-provenance", type=Path)
 parser.add_argument("--api-compatibility", type=Path, required=True)
 args = parser.parse_args()
-smoke_provenance = json.loads(args.smoke_provenance.read_text(encoding="utf-8"))
+smoke = provider_smoke(args.smoke_evidence, args.smoke_provenance, args.source_commit)
 api_compatibility = json.loads(args.api_compatibility.read_text(encoding="utf-8"))
 
 evidence = {
@@ -62,14 +88,7 @@ evidence = {
         "apiCompatibilitySha256": sha256(args.api_compatibility),
         "apiCompatibility": api_compatibility,
     },
-    "providerSmoke": {
-        "candidateCommit": args.source_commit,
-        "artifactCount": len(list(args.smoke_evidence.glob("*.json"))),
-        "runId": smoke_provenance["runId"],
-        "workflowId": smoke_provenance["workflowId"],
-        "workflowPath": smoke_provenance["workflowPath"],
-        "artifactDigests": smoke_provenance["artifactDigests"],
-    },
+    "providerSmoke": smoke,
     "consumerContracts": [
         {"name": name, "sourceCommit": args.source_commit, "fixture": f"support/{name}"}
         for name in ("external_consumer", "experimental_consumer", "transcript_consumer")
@@ -77,7 +96,7 @@ evidence = {
     "gates": [
         "check", "coverage", "contract", "stable API versus release tag",
         "exact Git stable consumer", "exact Git experimental consumer",
-        "exact Git transcript consumer", "provider smoke",
-    ],
+        "exact Git transcript consumer",
+    ] + (["provider smoke"] if smoke["status"] == "passed" else []),
 }
 args.output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
