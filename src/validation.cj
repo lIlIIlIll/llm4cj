@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.convert.*
-import yjson.*
+import oros.json.*
 
 func invalidWire(code: String, message: String, provider!: String = "", usage!: ?LlmWireUsage = None): Nothing {
     throw LlmWireError(LlmWireErrorKind.InvalidWire, code, message, provider: provider, phase: Some(LlmTransportPhase.WireDecode), usage: usage)

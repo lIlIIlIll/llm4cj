@@ -1,7 +1,7 @@
 package llm4cj
 
 import std.collection.*
-import yjson.*
+import oros.json.*
 
 // Limits may only tighten the library's hard resource bounds. Work units charge
 // input bytes, node/keyword visits and comparison bytes, including each branch.

@@ -18,6 +18,17 @@ private func exactSchemaResult(schema: String, arguments: String, mode: LlmWireT
 @Test
 class JsonValueSemanticsRegressionTest {
     @TestCase
+    func negativeZeroRetainsItsLiteralInScalarAndContainerValues() {
+        let number = jsonFactoryValue(LlmWireJson.number("-0"))
+        @Expect(number.numberLiteral(), Some("-0"))
+        @Expect(number.stringify(), "-0")
+        for (source in ["-0", "{\"value\":-0}", "[-0]", "[1,0,-0,-1]", "[ -0, -0.0, -0e0 ]"]) {
+            let parsed = jsonFactoryValue(LlmWireJson.parse(source))
+            @Expect(parsed.stringify(), source.replace(" ", ""))
+        }
+    }
+
+    @TestCase
     func integerTypeUsesExactDecimalValueInEveryMode() {
         let schema = "{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"integer\"}}}"
         for (mode in [LlmWireToolInputValidationMode.ValidateSupportedSubset, LlmWireToolInputValidationMode.Strict]) {

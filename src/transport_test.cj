@@ -4,7 +4,7 @@ import std.io.*
 import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
-import yjson.*
+import oros.json.*
 
 func toolsTranscript(tools: Array<LlmWireTool>): LlmWireTranscript {
     LlmWireTranscript(LlmWireInitialContext(tools: tools.map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})))

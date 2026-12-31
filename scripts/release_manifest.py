@@ -34,7 +34,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--version", required=True)
 parser.add_argument("--source-commit", required=True)
-parser.add_argument("--yjson-commit", required=True)
+parser.add_argument("--oros-commit", required=True)
 parser.add_argument("--cjc-version", required=True)
 parser.add_argument("--cjpm-version", required=True)
 parser.add_argument("--smoke-evidence", type=Path, required=True)
@@ -49,7 +49,10 @@ evidence = {
     "version": args.version,
     "tag": f"v{args.version}",
     "sourceCommit": args.source_commit,
-    "dependencies": {"yjson": {"resolvedCommit": args.yjson_commit}},
+    "dependencies": {"oros": {
+        "resolvedCommit": args.oros_commit, "path": "vendor/oros",
+        "patches": ["preserve negative-zero lexemes in scalar and array DOM reads"],
+    }},
     "toolchain": {"cjc": args.cjc_version, "cjpm": args.cjpm_version},
     "coverage": coverage(),
     "contracts": {

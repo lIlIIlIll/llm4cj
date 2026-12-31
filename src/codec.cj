@@ -2,7 +2,7 @@ package llm4cj
 
 import std.collection.*
 import std.convert.*
-import yjson.*
+import oros.json.*
 
 func encodeWireRequest(codec: LlmWireCodec, request: LlmWireRequest, streaming: Bool, cachePlan!: ResolvedCachePlan = ResolvedCachePlan()): LlmWirePreparedRequest {
     validateEncodingRequestChecks(codec, request, streaming, RequestCheckSink())

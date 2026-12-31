@@ -2,8 +2,9 @@ package llm4cj
 
 import std.collection.*
 import std.deriving.Derive
-import std.io.*
-import yjson.*
+import oros.bytes.ByteView
+import oros.io.{MemoryStream, Writer}
+import oros.json.*
 
 const LLM_JSON_MAX_BYTES: Int64 = 8388608
 const LLM_JSON_MAX_DEPTH: Int64 = 256
@@ -11,22 +12,21 @@ const LLM_JSON_MAX_STRING_BYTES: Int64 = 8388608
 
 // The streaming writer checks its budget before growing its internal buffer;
 // this sink independently bounds retained bytes before appending a chunk.
-class WireJsonOutput <: OutputStream {
-    private let retained = ArrayList<Byte>()
+class WireJsonOutput <: Writer {
+    private let retained = MemoryStream()
     private let retainLimit: Int64
     var size: Int64 = 0
 
     init(retainLimit!: Int64 = LLM_JSON_MAX_BYTES) { this.retainLimit = retainLimit }
 
-    public func write(bytes: Array<Byte>): Unit {
+    public func write(bytes: ByteView): Int64 {
         if (bytes.size > LLM_JSON_MAX_BYTES - size) {
             throw LlmWireError(LlmWireErrorKind.InvalidWire, "llm.json_invalid", "JSON output exceeds the byte limit")
         }
         size += bytes.size
-        if (size <= retainLimit) { retained.add(all: bytes) }
+        if (size <= retainLimit) { return retained.write(bytes) }
+        return bytes.size
     }
-
-    public func flush(): Unit {}
     func text(): String { String.fromUtf8(retained.toArray()) }
 }
 

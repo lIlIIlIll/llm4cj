@@ -5,7 +5,7 @@ import std.fs.*
 import std.io.*
 import std.unittest.*
 import std.unittest.testmacro.*
-import yjson.*
+import oros.json.*
 
 func nativeFixtureTool(name: String): LlmWireTool {
     LlmWireTool(name, "Tool " + name, testJson("{\"type\":\"object\",\"properties\":{}}"))

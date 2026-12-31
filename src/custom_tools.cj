@@ -1,6 +1,6 @@
 package llm4cj
 
-import yjson.*
+import oros.json.*
 
 func requireFunctionTool(tool: LlmWireToolDefinition): LlmWireTool {
     match (tool) {

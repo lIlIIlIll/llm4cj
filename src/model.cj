@@ -1,6 +1,6 @@
 package llm4cj
 
-import yjson.*
+import oros.json.*
 import std.collection.*
 import std.deriving.Derive
 

@@ -2,7 +2,7 @@ package llm4cj
 
 import std.collection.*
 import std.deriving.Derive
-import yjson.*
+import oros.json.*
 
 // Tool Input Contract Validation: a protocol-independent barrier between a
 // wire-valid reply and tool execution. The validator never runs inside the
