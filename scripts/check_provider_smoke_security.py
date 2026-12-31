@@ -64,6 +64,40 @@ with tempfile.TemporaryDirectory() as raw:
     verifier = Path(__file__).resolve().parent / "verify_provider_smoke_run.py"
     command = [str(verifier), "--run", str(run_path), "--artifacts", str(artifacts_path), "--run-id", str(run_id), "--candidate", candidate, "--output", str(output_path)]
     subprocess.run(command, check=True, capture_output=True, text=True)
+    # Exercise the actual manifest CLI without requiring a prior coverage build.
+    script = temp / "scripts/release_manifest.py"
+    script.parent.mkdir()
+    script.write_bytes(verifier.with_name(script.name).read_bytes())
+    (temp / "coverage").mkdir()
+    (temp / "coverage/lcov.info").write_text("DA:1,1\nBRDA:1,0,0,1\n")
+    (temp / "contract").symlink_to(verifier.parent.parent / "contract", target_is_directory=True)
+    report = temp / "release.json"
+    api = temp / "api.json"
+    api.write_text("{}")
+    manifest = ["python3", str(script), "--output", str(report), "--version", "0.3.0",
+                "--source-commit", candidate, "--oros-commit", "b" * 40, "--cjc-version", "1.1.0",
+                "--cjpm-version", "1.1.0", "--api-compatibility", str(api)]
+    subprocess.run(manifest, check=True)
+    skipped = json.loads(report.read_text())
+    if skipped["providerSmoke"] != {"status": "skipped", "artifactCount": 0} or "provider smoke" in skipped["gates"]:
+        raise SystemExit("release claimed unrequested live evidence")
+    evidence = temp / "evidence"
+    evidence.mkdir()
+    for name in names:
+        (evidence / f"{name}.json").write_text(json.dumps(
+            {"candidate_sha": candidate, "dialect": name, "status": "passed"}))
+    files = ["--smoke-evidence", str(evidence)]
+    origin = ["--smoke-provenance", str(output_path)]
+    subprocess.run(manifest + files + origin, check=True)
+    verified = json.loads(report.read_text())
+    if (verified["providerSmoke"]["status"] != "passed" or verified["providerSmoke"]["artifactCount"] != 6
+            or verified["gates"] != skipped["gates"] + ["provider smoke"]):
+        raise SystemExit("release omitted verified live evidence")
+    (evidence / "openai-chat.json").unlink()
+    for options in (files, origin, files + origin):
+        if subprocess.run(manifest + options, capture_output=True).returncode == 0:
+            raise SystemExit("release silently skipped incomplete provider evidence")
+
     run["workflow_id"] = 8
     run["path"] = ".github/workflows/forged.yml@main"
     run_path.write_text(json.dumps(run), encoding="utf-8")

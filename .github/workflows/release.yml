@@ -7,8 +7,9 @@ on:
         description: Existing release tag, for example v0.1.1
         required: true
       provider_smoke_run_id:
-        description: Successful Provider Smoke workflow run ID for the same commit
-        required: true
+        description: Optional successful Provider Smoke run ID for the same commit (blank skips live smoke)
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -38,11 +39,13 @@ jobs:
           channel: sts
           version: latest
       - name: Verify provider smoke run provenance
+        if: inputs.provider_smoke_run_id != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SMOKE_RUN_ID: ${{ inputs.provider_smoke_run_id }}
           CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
         run: |
+          [[ "$SMOKE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SMOKE_RUN_ID}" > "${RUNNER_TEMP}/provider-smoke-run.json"
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SMOKE_RUN_ID}/artifacts" > "${RUNNER_TEMP}/provider-smoke-artifacts.json"
           scripts/verify_provider_smoke_run.py \
@@ -52,7 +55,8 @@ jobs:
             --candidate "${CANDIDATE_SHA}" \
             --output "${RUNNER_TEMP}/provider-smoke-provenance.json"
       - name: Download provider smoke evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: inputs.provider_smoke_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.provider_smoke_run_id }}
@@ -61,8 +65,8 @@ jobs:
           merge-multiple: true
       - name: Run candidate and tag-resolution gates
         env:
-          PROVIDER_SMOKE_EVIDENCE_DIR: ${{ runner.temp }}/provider-smoke
-          PROVIDER_SMOKE_PROVENANCE: ${{ runner.temp }}/provider-smoke-provenance.json
+          PROVIDER_SMOKE_EVIDENCE_DIR: ${{ inputs.provider_smoke_run_id != '' && format('{0}/provider-smoke', runner.temp) || '' }}
+          PROVIDER_SMOKE_PROVENANCE: ${{ inputs.provider_smoke_run_id != '' && format('{0}/provider-smoke-provenance.json', runner.temp) || '' }}
         run: |
           scripts/release_gate.sh '${{ steps.candidate.outputs.version }}'
           scripts/tag_consumer_gate.sh '${{ steps.candidate.outputs.version }}'

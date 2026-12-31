@@ -25,7 +25,7 @@ Axyndra 的适配边界如下：
 
 该仓库的 external consumer 是本契约的编译/运行样本。[Axyndra 适配补丁](../support/axyndra/README.md) 新增 ProviderTranscriptExchange/ProviderTranscriptPort，直接接收一份 `LlmWireRequest` 并保留原 transcript，通过现有 credential/transport 边界发送；它没有重试或 provider fallback。现有静态 ModelRequest adapter 仍只表示初始上下文，无法恢复旧历史中已撤销定义的位置时明确失败。补丁的本地编译/离线 mock 证据不证明远端 Axyndra 已合入；Thread/SQLite、Skill、审批与工具执行策略不由库修改。
 
-较早的有序 transcript 基线为 [b8bd5b6fd41349900a3806212c63f62694379385](https://github.com/lIlIIlIll/llm4cj/commit/b8bd5b6fd41349900a3806212c63f62694379385)，其[实施与证据](issue-27-implementation.md)只对应该提交。该基线不包含本页的 JSON factory 和 snapshot version 2 变更。验证当前候选时固定相应 PR 的完整 head commit；`v0.3.0` tag 尚未发布。
+较早的有序 transcript 基线为 [b8bd5b6fd41349900a3806212c63f62694379385](https://github.com/lIlIIlIll/llm4cj/commit/b8bd5b6fd41349900a3806212c63f62694379385)，其[实施与证据](issue-27-implementation.md)只对应该提交。该基线不包含本页的 JSON factory 和 snapshot version 2 变更。迁移时请按[安装说明](getting-started.md)固定 `v0.3.0`。
 
 ## 处理可失败的 JSON 构造
 

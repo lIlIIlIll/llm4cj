@@ -67,4 +67,4 @@ release candidate 需要 clean checkout，并运行：
 scripts/release_gate.sh <major.minor.patch>
 ```
 
-该门禁比日常 `scripts/check.sh` 多验证 coverage、lockfile、固定到候选 commit 的 external consumer、六个 dialect 的手动 provider-smoke artifact 与 release manifest。运行前将 `PROVIDER_SMOKE_EVIDENCE_DIR` 指向对应候选 commit 的脱敏 artifact 目录。发布安全问题前先阅读 [SECURITY.md](SECURITY.md)。
+该门禁比日常 `scripts/check.sh` 多验证 coverage、依赖锁定、固定到候选 commit 的 external consumer 与 release manifest。真实 API 冒烟测试可选。要附带验证结果，同时设置 `PROVIDER_SMOKE_EVIDENCE_DIR`（六份脱敏结果目录）和 `PROVIDER_SMOKE_PROVENANCE`（同一候选提交的来源证明文件）；只提供一项或验证失败时阻止发布。发布安全问题前先阅读 [SECURITY.md](SECURITY.md)。

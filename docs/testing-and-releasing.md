@@ -49,7 +49,12 @@ python3 scripts/check_contract.py
 
 同一 manifest 的 `public_checks` 注册 schema、structured output、显式缓存、音频、transcript 分支及请求能力报告 fixture，全部纳入精确 fixture digest。`check-cache` 固定调用 `scripts/check_cache_fixtures.py` 并复用刚构建的公共 probe；20 个缓存场景各自比较 direct、restore、builder 与独立完整 oracle，共 60 次比较，再核对路径一致性。`check-transcript-branches` 固定调用 `scripts/check_transcript_branch_fixtures.py`，比较三个原生 dialect 的 9 份完整请求与 headers，以及 prefix snapshot、还原结果和源数据不变性。`check-capabilities` 通过同一个公共 probe 比较手写报告 oracle、重复检查顺序、静态拒绝和 materialize 的 resolver/时钟边界。runner 不接受任意命令或脚本路径。
 
-发布使用手动 `Release` workflow：输入已存在的 tag 和同一 candidate SHA 的成功 Provider Smoke run ID。下载 artifact 前，workflow 会通过 GitHub API 验证 run 来自固定 `provider-smoke.yml`、事件为 `workflow_dispatch`、分支为 `main`、head SHA 等于 tag candidate、状态为成功，并验证六个 artifact 的 run identity 与 SHA-256 digest。run ID、workflow ID、workflow path 和 artifact digest 会写入 release manifest。工作流随后运行 candidate release gate，并分别从候选 commit 和远端 tag 安装稳定包及 `llm4cj.experimental` 外部 consumer。稳定 API 会与最新发布 tag 比较并生成 `api-compatibility.json`；实验包参与构建和覆盖率，但明确排除在稳定 API 兼容承诺之外。`api-compatibility.json`、`release-manifest.json` 与 `SHA256SUMS` 会作为 GitHub Release assets 上传。若同名 GitHub Release 已存在，workflow 会失败，不覆盖原有证据。创建 tag/release 仍是显式发布动作，不由普通 CI 自动执行。
+手动运行 `Release` workflow 时，填写已存在的 tag。`provider_smoke_run_id` 可选：
+
+- 留空：无需 `PROVIDER_SMOKE_CONFIG`，不下载真实 API 证据。`release-manifest.json` 中 `providerSmoke.status` 为 `skipped`，产物数为 0，`gates` 不列入 `provider smoke`。
+- 填写：先在受保护的 `main` 上运行 Provider Smoke。Release 验证 run 来自 `provider-smoke.yml`、事件为 `workflow_dispatch`、分支为 `main`、head SHA 与 tag 一致、状态为成功，并核对六份产物的来源、摘要和结果。验证失败阻止发布，不回退到跳过。成功时记录 `passed`、run ID、workflow ID、路径和产物摘要。
+
+两种方式都运行候选检查、覆盖率和依赖校验，并分别从候选 commit 和远端 tag 安装稳定包、实验包及 transcript 消费程序。稳定 API 与最新发布 tag 比较，实验包不纳入稳定 API 兼容承诺。GitHub Release 上传 `api-compatibility.json`、`release-manifest.json` 与 `SHA256SUMS`。同名 Release 已存在时发布失败，不覆盖原有证据。
 
 手动 Provider Smoke 会在受保护 main 上构建 `support/provider_probe`，通过公共 `encodeRequest` 生成 streaming body，再把真实 `text/event-stream` 的网络分片直接交给公共 byte stream decoder。secret 只提供 endpoint、model 与认证 header；预制 raw body 不再是被测试对象。`scripts/check_provider_smoke_security.py` 由普通 CI 执行，防止 workflow 重新 checkout `inputs.candidate_sha` 或移除 main/Environment 限制。
 

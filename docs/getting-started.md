@@ -1,10 +1,10 @@
 # 安装与首个程序
 
-本分支是 `v0.3.0` 候选源码，尚无对应 release tag。验证时固定已验收 PR 的完整 head commit，或使用相邻 checkout 的固定路径：
+在 `cjpm.toml` 中固定 `v0.3.0`。本地开发时可改用 `llm4cj = { path = "../llm4cj" }`：
 
 ```toml
 [dependencies]
-llm4cj = { path = "../llm4cj" }
+llm4cj = { git = "https://github.com/lIlIIlIll/llm4cj.git", tag = "v0.3.0" }
 ```
 
 下面是离线、确定性的完整程序，也是 release external-consumer gate 使用的源码。
