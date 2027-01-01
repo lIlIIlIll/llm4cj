@@ -39,7 +39,7 @@ class ChatStreamRegressionTests {
                             }
                         }
                         try {
-                            let messages = reply.toContinuationInput()
+                            let messages = testWireValue(reply.toContinuationInput())
                             @Expect(expected, ""); @Expect(messages.size, 1); @Expect(messages[0].blocks.size, 2)
                         } catch (error: LlmWireError) { @Expect(error.code, expected); @Expect(error.kind, LlmWireErrorKind.InvalidState) }
                     }
@@ -55,8 +55,8 @@ class ChatStreamRegressionTests {
         match (codec.decodeResponse(LlmWireHttpResponse(200, [], body.toArray()))) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.chat_tool_call_type_missing")
             case LlmWireResult.Ok(LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply))) =>
-                @Expect(reply.toContinuationInput().size, 0)
-                @Expect(streamRegressionValue(reply.toContinuationInput(0)).size, 0)
+                @Expect(testWireValue(reply.toContinuationInput()).size, 0)
+                @Expect(testWireValue(reply.toContinuationInput(0)).size, 0)
                 @Fail("fixed decoding accepted a call without an observed function type")
             case _ => @Fail("unobserved tool type must fail decoding")
         }
@@ -65,15 +65,15 @@ class ChatStreamRegressionTests {
     @TestCase
     func chatStreamUnobservedTypeCannotReachEitherContinuation() {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         let update = streamRegressionPush(decoder, "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"length\"}]}")
         for (entry in update.events) { match (entry) { case LlmWireEvent.ToolCallStarted(_) => @Fail("unobserved type cannot start a function call"); case _ => () } }
         match (decoder.push("data: [DONE]\n\n".toArray())) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.chat_tool_call_type_missing")
             case LlmWireResult.Ok(value) => match (value.terminal) {
                 case Some(LlmWireTerminal.Completed(reply)) =>
-                    @Expect(reply.toContinuationInput().size, 0)
-                    @Expect(streamRegressionValue(reply.toContinuationInput(0)).size, 0)
+                    @Expect(testWireValue(reply.toContinuationInput()).size, 0)
+                    @Expect(testWireValue(reply.toContinuationInput(0)).size, 0)
                     @Fail("stream decoding accepted a call without an observed function type")
                 case _ => @Fail("unobserved tool type must fail decoding")
             }
@@ -96,7 +96,7 @@ class ChatStreamRegressionTests {
                 ]) {
                     let call = "\"id\":\"c\"," + typeField + "\"function\":{\"name\":\"f\",\"arguments\":\"" + raw + "\"}"
                     let fixed = streamRegressionFixedError(codec, "{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{" + call + "}]},\"finish_reason\":\"" + reason + "\"}],\"usage\":" + usage + "}")
-                    let decoder = codec.newStreamDecoder()
+                    let decoder = testWireValue(codec.newStreamDecoder())
                     let first = decoder.push(("data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," + call + "}]},\"finish_reason\":\"" + reason + "\"}],\"usage\":" + usage + "}\n\n").toArray())
                     let streamed = match (first) {
                         case LlmWireResult.Err(error) => error
@@ -118,7 +118,7 @@ class ChatStreamRegressionTests {
         for (reason in ["length", "content_filter"]) {
             for (raw in ["{}", "{", "[]"]) {
                 for (laterType in ["", ",\"type\":null"]) {
-                    let decoder = codec.newStreamDecoder()
+                    let decoder = testWireValue(codec.newStreamDecoder())
                     let prefix = if (raw == "[]") { "[" } else { "{" }
                     let suffix = if (raw == "{}") { "}" } else if (raw == "[]") { "]" } else { "" }
                     let first = streamRegressionPush(decoder, "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"f\",\"arguments\":\"" + prefix + "\"}}]}}]}")
@@ -141,11 +141,11 @@ class ChatStreamRegressionTests {
                         case _ => @Fail("expected observed function call")
                     }
                     if (raw == "{}") {
-                        @Expect(reply.toContinuationInput().size, 1)
-                        @Expect(streamRegressionValue(reply.toContinuationInput(0)).size, 1)
+                        @Expect(testWireValue(reply.toContinuationInput()).size, 1)
+                        @Expect(testWireValue(reply.toContinuationInput(0)).size, 1)
                     } else {
                         match (reply.toContinuationInput(0)) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.tool_arguments_not_executable"); case _ => @Fail("diagnostic arguments cannot continue") }
-                        try { let _ = reply.toContinuationInput(); @Fail("default continuation must reject diagnostic arguments") } catch (error: LlmWireError) { @Expect(error.code, "llm.tool_arguments_not_executable") }
+                        try { let _ = testWireValue(reply.toContinuationInput()); @Fail("default continuation must reject diagnostic arguments") } catch (error: LlmWireError) { @Expect(error.code, "llm.tool_arguments_not_executable") }
                     }
                 }
             }
@@ -157,12 +157,12 @@ class ChatStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), provider: "openai")
         let finalUsage = "{\"prompt_tokens\":5,\"completion_tokens\":3,\"total_tokens\":8,\"prompt_tokens_details\":{\"cached_tokens\":0}}"
         for (payload in ["false", "{\"content\":[{\"token\":\"x\",\"logprob\":\"bad\"}]}", "{\"content\":[{\"token\":\"a long token whose metadata exceeds the configured retained state budget\",\"logprob\":-0.1,\"bytes\":[97]}]}"]) {
-            let fixed = match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(200, [], ("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"discarded\"},\"finish_reason\":\"insufficient_system_resource\",\"logprobs\":" + payload + "}],\"usage\":" + finalUsage + "}").toArray())))) {
+            let fixed = match (testWireValue(codec.decodeResponse(LlmWireHttpResponse(200, [], ("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"discarded\"},\"finish_reason\":\"insufficient_system_resource\",\"logprobs\":" + payload + "}],\"usage\":" + finalUsage + "}").toArray())))) {
                 case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(value)) => value
                 case _ => throw IllegalStateException("fixed resource outcome must be a provider failure")
             }
             for (width in [1, 13, 65536]) {
-                let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 32))
+                let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 32)))
                 let first = streamRegressionPush(decoder, "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"before\"}}],\"usage\":{\"prompt_tokens\":5,\"prompt_tokens_details\":{\"cached_tokens\":0}}}")
                 var priorTextObserved = false
                 for (entry in first.events) { match (entry) { case LlmWireEvent.TextDelta(value, _) => @Expect(value, "before"); priorTextObserved = true; case _ => () } }
@@ -171,7 +171,7 @@ class ChatStreamRegressionTests {
                 var offset: Int64 = 0
                 while (offset < source.size) {
                     let end = min(offset + width, source.size)
-                    let update = streamRegressionValue(decoder.push(source[offset..end]))
+                    let update = testWireValue(decoder.push(source[offset..end]))
                     @Expect(update.terminal.isNone(), true)
                     for (entry in update.events) { match (entry) {
                         case LlmWireEvent.TextDelta(_, _) | LlmWireEvent.ReasoningDelta(_, _) | LlmWireEvent.RefusalDelta(_, _) | LlmWireEvent.ToolCallStarted(_) | LlmWireEvent.ToolArgumentsDelta(_, _) => @Fail("resource failure packet must not emit semantic payload")
@@ -189,7 +189,7 @@ class ChatStreamRegressionTests {
                 @Expect(observed.retryable, true); @Expect(observed.retryable, fixed.retryable)
                 @Expect(observed.provider, fixed.provider)
                 streamRegressionUsageEqual(observed.usage.getOrThrow(), fixed.usage.getOrThrow())
-                match (streamRegressionValue(decoder.finish()).terminal) { case Some(LlmWireTerminal.ProviderFailed(value)) => streamRegressionUsageEqual(value.usage.getOrThrow(), fixed.usage.getOrThrow()); case _ => @Fail("finish must retain provider failure") }
+                match (testWireValue(decoder.finish()).terminal) { case Some(LlmWireTerminal.ProviderFailed(value)) => streamRegressionUsageEqual(value.usage.getOrThrow(), fixed.usage.getOrThrow()); case _ => @Fail("finish must retain provider failure") }
             }
         }
     }
@@ -208,11 +208,11 @@ class ChatStreamRegressionTests {
                 let ordinary = "{\"index\":" + (1 - resourceIndex).toString() + ",\"delta\":{\"content\":\"discarded\"},\"finish_reason\":\"stop\",\"logprobs\":" + payload + "}"
                 let ordered = if (resourceIndex == 0) { resource + "," + ordinary } else { ordinary + "," + resource }
                 let body = "{\"choices\":[" + ordered + "],\"usage\":{\"completion_tokens\":2}}"
-                let fixed = match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(200, [], body.replace("\"delta\":", "\"message\":").toArray())))) {
+                let fixed = match (testWireValue(codec.decodeResponse(LlmWireHttpResponse(200, [], body.replace("\"delta\":", "\"message\":").toArray())))) {
                     case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(value)) => value
                     case _ => throw IllegalStateException("fixed resource preflight must precede every choice payload")
                 }
-                let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: retainedLimit))
+                let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: retainedLimit)))
                 let update = streamRegressionPush(decoder, body)
                 for (entry in update.events) { match (entry) { case LlmWireEvent.TextDelta(_, _) => @Fail("resource preflight must precede earlier choice semantic payload"); case _ => () } }
                 match (streamRegressionPush(decoder, "[DONE]").terminal) {
@@ -233,10 +233,10 @@ class ChatStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), provider: "openai")
         let resource = "{\"choices\":[{\"index\":0,\"finish_reason\":\"insufficient_system_resource\",\"logprobs\":false}],\"usage\":{\"prompt_tokens\":5}}"
         for (ending in ["eof", "cancel", "event-limit", "semantic-after-finish"]) {
-            let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 1, maxEvents: if (ending == "event-limit") { 1 } else { 8 }))
+            let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 1, maxEvents: if (ending == "event-limit") { 1 } else { 8 })))
             let _ = streamRegressionPush(decoder, resource)
             match (ending) {
-                case "cancel" => match (streamRegressionValue(decoder.cancel())) {
+                case "cancel" => match (testWireValue(decoder.cancel())) {
                     case LlmWireTerminal.Cancelled(value) => @Expect(value.usage.getOrThrow().inputTokens, Some(5))
                     case _ => @Fail("cancellation before DONE must remain cancellation")
                 }
@@ -248,7 +248,7 @@ class ChatStreamRegressionTests {
                     @Expect(error.usage.getOrThrow().inputTokens, Some(5))
             }
         }
-        let finished = codec.newStreamDecoder()
+        let finished = testWireValue(codec.newStreamDecoder())
         let _ = streamRegressionPush(finished, "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5}}")
         let duplicate = streamRegressionError(finished.push(("data: " + resource + "\n\n").toArray()))
         @Expect(duplicate.code, "llm.chat_event_after_choice_finished")
@@ -268,14 +268,14 @@ class ChatStreamRegressionTests {
         ]) {
             let body = "{\"choices\":" + choices + ",\"usage\":{\"completion_tokens\":2}}"
             let fixed = streamRegressionFixedError(codec, body)
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let streamed = streamRegressionError(decoder.push(("data: " + body + "\n\n").toArray()))
             @Expect(fixed.code, code); @Expect(streamed.code, code)
             streamRegressionUsageEqual(streamed.usage.getOrThrow(), fixed.usage.getOrThrow())
         }
         let body = "{\"choices\":[" + resource + "],\"usage\":{\"completion_tokens\":-1}}"
         let fixed = streamRegressionFixedError(codec, body)
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         let streamed = streamRegressionError(decoder.push(("data: " + body + "\n\n").toArray()))
         @Expect(fixed.code, "llm.usage_negative"); @Expect(streamed.code, fixed.code)
     }
@@ -313,7 +313,7 @@ class ChatStreamRegressionTests {
                                 case _ => @Fail("invalid tool-name grammar cannot enter continuation")
                             }
                             try {
-                                let _ = reply.toContinuationInput()
+                                let _ = testWireValue(reply.toContinuationInput())
                                 @Fail("default continuation must also reject invalid tool names")
                             } catch (error: LlmWireError) { @Expect(error.code, "llm.tool_call_incomplete") }
                         }
@@ -378,7 +378,7 @@ class ChatStreamRegressionTests {
             "{\"content\":false}", "false"
         ]) {
             let fixedError = streamRegressionFixedError(codec, "{\"choices\":[{\"index\":0,\"message\":{\"content\":\"x\"},\"finish_reason\":\"stop\",\"logprobs\":" + payload + "}]}")
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let streamError = streamRegressionError(decoder.push(("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\",\"logprobs\":" + payload + "}]}\n\n").toArray()))
             @Expect(streamError.code, fixedError.code); @Expect(streamError.kind, fixedError.kind)
         }
@@ -389,7 +389,7 @@ class ChatStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
         let payload = "{\"content\":[{\"token\":\"x\",\"logprob\":0}]}"
         let fixedError = streamRegressionFixedError(codec, "{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\",\"logprobs\":" + payload + "}]}")
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         let _ = streamRegressionPush(decoder, "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"logprobs\":" + payload + "}]}")
         let streamError = streamRegressionError(decoder.push("data: [DONE]\n\n".toArray()))
         @Expect(streamError.code, "llm.chat_logprobs_without_content"); @Expect(streamError.code, fixedError.code)
@@ -400,7 +400,7 @@ class ChatStreamRegressionTests {
     @TestCase
     func chatLogprobRetentionIsBudgetedBeforeEmission() {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 16))
+        let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 16)))
         let error = streamRegressionError(decoder.push("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"logprobs\":{\"content\":[{\"token\":\"x\",\"logprob\":0}]}}]}\n\n".toArray()))
         @Expect(error.code, "llm.stream_retained_state_too_large"); @Expect(error.kind, LlmWireErrorKind.LimitExceeded)
     }
@@ -449,7 +449,7 @@ class ChatStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
         for (call in ["\"type\":\"function\",\"id\":1,\"function\":{\"arguments\":\"{}\"}", "\"type\":\"function\",\"function\":{\"name\":1,\"arguments\":\"{}\"}", "\"type\":1,\"function\":{\"arguments\":\"{}\"}", "\"type\":\"other\",\"function\":{\"arguments\":\"{}\"}", "\"type\":\"\",\"function\":{\"arguments\":\"{}\"}", "\"type\":\"function\",\"function\":false", "\"type\":\"function\",\"function\":{\"arguments\":1}"]) {
             let fixed = streamRegressionFixedError(codec, "{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{" + call + "}]},\"finish_reason\":\"length\"}]}")
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let streamed = streamRegressionError(decoder.push(("data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," + call + "}]},\"finish_reason\":\"length\"}]}\n\n").toArray()))
             @Expect(streamed.code, fixed.code); @Expect(streamed.kind, fixed.kind)
         }
@@ -467,7 +467,7 @@ class ChatStreamRegressionTests {
             for (raw in ["{", "[]"]) {
                 let call = "\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"" + raw + "\"}"
                 let fixed = streamRegressionFixedError(codec, "{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{" + call + "}]},\"finish_reason\":\"" + reason + "\"}]}")
-                let decoder = codec.newStreamDecoder()
+                let decoder = testWireValue(codec.newStreamDecoder())
                 let _ = streamRegressionPush(decoder, "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," + call + "}]},\"finish_reason\":\"" + reason + "\"}]}")
                 let streamed = streamRegressionError(decoder.push("data: [DONE]\n\n".toArray()))
                 @Expect(streamed.code, fixed.code); @Expect(streamed.code, "llm.tool_arguments_not_executable")

@@ -9,7 +9,7 @@ func acceptanceBudgetCodec(count: Int64): LlmWireCodec {
     for (index in 0..count) { modes.add(LlmWireThinkingMode.Budget(index + 1)) }
     modes.add(LlmWireThinkingMode.Adaptive)
     let capabilities = LlmWireCapabilities(thinking: LlmWireThinkingCapabilities(modes: modes.toArray()))
-    anthropicMessagesCodec(anthropicMessagesModelProfile("model", capabilities: capabilities))
+    testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model", capabilities: capabilities))))
 }
 
 func acceptanceBudgetRequest(count: Int64): LlmWireRequest {
@@ -41,12 +41,12 @@ class CapabilityInspectionAcceptanceTests {
         for (diagnostic in large.diagnostics) {
             @Expect((diagnostic.message + diagnostic.code + diagnostic.featureId).contains("private"), false)
         }
-        @Expect(codec.encodeRequest(request).materialize().isOk(), true)
+        @Expect(testWireValue(codec.encodeRequest(request)).materialize().isOk(), true)
     }
 
     @TestCase
     func malformedReplayDoesNotInventAnActiveToolView() {
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("model"))
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model"))))
         let transcript = LlmWireTranscript(items: [
             LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("unknown")), capabilityUser()])
         let request = LlmWireRequest("model", transcript,
@@ -64,7 +64,7 @@ class CapabilityInspectionAcceptanceTests {
             "llm.structured_output_unsupported", "llm.cache_lifetime_unsupported"]) {
             @Expect(capabilityHas(report, code), true)
         }
-        try { let _ = codec.encodeRequest(request); @Fail("malformed replay must refuse encoding") }
+        try { let _ = testWireValue(codec.encodeRequest(request)); @Fail("malformed replay must refuse encoding") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.tool_reference_unknown") }
     }
 
@@ -74,7 +74,7 @@ class CapabilityInspectionAcceptanceTests {
         for (_ in 0..150) { items.add(LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User,
             [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.test/private"))]))) }
         items.add(LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("private-tool")))
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("model"), provider: "Bearer private-token")
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model")), provider: "Bearer private-token"))
         let request = LlmWireRequest("model", LlmWireTranscript(items: items.toArray()),
             thinkingMode: LlmWireThinkingMode.Enabled, serviceTier: LlmWireServiceTier.Priority)
         let first = inspectRequestCapabilities(codec, request)

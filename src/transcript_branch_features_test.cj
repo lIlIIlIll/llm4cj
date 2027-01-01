@@ -80,7 +80,7 @@ class TranscriptBranchFeatureTests {
         @Expect(snapshot.contains("\"version\":3"), true)
         @Expect(snapshot.contains("\"block_order\":1"), true)
         @Expect(branchSnapshot(branchValue(LlmWireTranscript.restore(snapshot))), snapshot)
-        let prepared = codec.encodeRequest(LlmWireRequest("audio-model", full))
+        let prepared = testWireValue(codec.encodeRequest(LlmWireRequest("audio-model", full)))
         @Expect(prepared.materialize().isOk(), false); @Expect(prepared.materialize(nowEpochSeconds: Some(100)).isOk(), false)
         let body = String.fromUtf8(branchValue(prepared.materialize(nowEpochSeconds: Some(99))).body)
         @Expect(body.contains("\"audio\":{\"id\":\"a\"}"), true)

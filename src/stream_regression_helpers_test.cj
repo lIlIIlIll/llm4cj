@@ -3,7 +3,7 @@ package llm4cj
 import std.unittest.*
 import std.unittest.testmacro.*
 
-func streamRegressionValue<T>(result: LlmWireResult<T>): T {
+func testWireValue<T>(result: LlmWireResult<T>): T {
     match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }
 }
 
@@ -12,28 +12,28 @@ func streamRegressionReply(terminal: LlmWireTerminal): LlmWireReply {
 }
 
 func streamRegressionFixed(codec: LlmWireCodec, body: String): LlmWireReply {
-    match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(200, [], body.toArray())))) {
+    match (testWireValue(codec.decodeResponse(LlmWireHttpResponse(200, [], body.toArray())))) {
         case LlmWireResponseState.Terminal(value) => streamRegressionReply(value)
         case _ => throw IllegalStateException("expected terminal response")
     }
 }
 
 func streamRegressionPush(decoder: LlmWireStreamDecoder, data: String): LlmWireStreamUpdate {
-    streamRegressionValue(decoder.push(("data: " + data + "\n\n").toArray()))
+    testWireValue(decoder.push(("data: " + data + "\n\n").toArray()))
 }
 
 func streamRegressionBytes(codec: LlmWireCodec, source: String, width: Int64): LlmWireReply {
-    let decoder = codec.newStreamDecoder()
+    let decoder = testWireValue(codec.newStreamDecoder())
     let bytes = source.toArray()
     var offset: Int64 = 0
     var terminal: ?LlmWireTerminal = None
     while (offset < bytes.size) {
         let end = min(offset + width, bytes.size)
-        let update = streamRegressionValue(decoder.push(bytes[offset..end]))
+        let update = testWireValue(decoder.push(bytes[offset..end]))
         match (update.terminal) { case Some(value) => terminal = Some(value); case None => () }
         offset = end
     }
-    let finished = streamRegressionValue(decoder.finish())
+    let finished = testWireValue(decoder.finish())
     match (finished.terminal) { case Some(value) => terminal = Some(value); case None => () }
     streamRegressionReply(terminal.getOrThrow())
 }

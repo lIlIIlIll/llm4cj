@@ -6,11 +6,11 @@
 
 `LlmWireCodec`、`LlmWireCapabilities`、`LlmWireDialect`、`LlmWireDialectContract`、`LlmWireBuiltinDialect`、`LlmWireRequestStyle`、`LlmWireOutputTokenField`、`LlmWireStructuredOutputMode`、`LlmWireParallelToolStyle`、`LlmWireToolErrorStyle`、`LlmWirePromptCacheStyle`、`LlmWireUsageMergeStyle`、`openAiResponsesDialect`、`openAiCodexResponsesDialect`、`openAiChatDialect`、`anthropicMessagesDialect`、`deepSeekResponsesDialect`、`deepSeekChatDialect`、`deepSeekMessagesDialect`。
 
-`LlmWireCodec.encodeRequest` 返回 opaque `LlmWirePreparedRequest`。调用 `materialize` 后才得到 `LlmWireMaterializedRequest`。后者公开 UTF-8 `body` bytes 和合并后的 headers。未解析的 feature requirement、冲突 header 或不安全 header 会返回 `LlmWireResult.Err`。
+`LlmWireCodec.encodeRequest` 返回 `LlmWireResult<LlmWirePreparedRequest>`。调用 `materialize` 后才得到 `LlmWireMaterializedRequest`。后者公开 UTF-8 `body` bytes 和合并后的 headers。未解析的 feature requirement、冲突 header 或不安全 header 会返回 `LlmWireResult.Err`。
 
 `inspectRequestCapabilities(codec, request, streaming: false)` 返回 `LlmWireRequestCapabilityReport`，使用 codec 已绑定的 endpoint profile。`LlmWireCapabilityDiagnostic` 的 `LlmWireCapabilityDiagnosticKind` 为 Requirement、Unsupported 或 Invalid，并保留 featureId、code、安全 message、输入项/block 位置及可选 requirementState。报告有界、确定性排序；`complete` 表示静态检查完成，不提供发送许可。用法、限额及 materialize 边界见[请求能力预检](request-capabilities.md)。
 
-`LlmWireHttpResponse` 保存 status、headers 和有界读取后的 body bytes。`decodeResponse(LlmWireHttpResponse)` 返回 `LlmWireResult<LlmWireResponseState>`。2xx body 进入协议 decoder；非 2xx provider 错误保持为 `Terminal(ProviderFailed)`，并保留 status、`Retry-After` 和 provider request ID。
+`LlmWireHttpResponse` 保存 status、headers 和有界读取后的 body bytes。`decodeResponse(String)` 和 `decodeResponse(LlmWireHttpResponse)` 均返回 `LlmWireResult<LlmWireResponseState>`。2xx body 进入协议 decoder；非 2xx provider 错误保持为 `Terminal(ProviderFailed)`，并保留 status、`Retry-After` 和 provider request ID。
 
 ## 请求、block 与响应
 
@@ -18,7 +18,7 @@
 
 `LlmWireProtocol`、`LlmWireRole`、`LlmWireInstructionRole`、`LlmWireInstruction`、`LlmWireInputModality`、`LlmWireImageSourceKind`、`LlmWireImageDetail`、`LlmWireReasoningEffort`、`LlmWireThinkingMode`、`LlmWireServiceTier`、`LlmWireGenerationSpeed`、`LlmWirePromptCacheLifetime`、`LlmWirePromptCache`、`LlmWireToolChoice`、`LlmWireOpaqueCompletion`、`LlmWireNativeReplayScope`、`LlmWireImageBlock`、`LlmWireTextBlock`、`LlmWireReasoningBlock`、`LlmWireToolArguments`、`LlmWireToolCallBlock`、`LlmWireToolResultContent`、`LlmWireToolResultBlock`、`LlmWireRefusalBlock`、`LlmWireNativeReplayBlock`、`LlmWireOpaqueBlock`、`LlmWireBlock`、`LlmWireOutputBlock`、`LlmWireOutputPhase`、`LlmWireCitation`、`LlmWireCitationKind`、`LlmWireAnnotation`、`LlmWireTokenLogprob`、`LlmWireTokenLogprobCandidate`、`LlmWireMessage`、`LlmWireTool`、`LlmWireJson`、`LlmWireJsonSchema`、`LlmWireStructuredOutput`、`LlmWireRequest`、`LlmWireRequestBuilder`、`LlmWireUsage`、`LlmWireChoice`、`LlmWireChoiceOutcome`、`LlmWireReply`、`LlmWirePendingReply`、`LlmWireIncompleteReason`、`LlmWireFailureKind`、`LlmWireFailure`、`LlmWireTerminal`、`LlmWireResponseState`。
 
-`LlmWireRequest.transcript` 保存单一输入事实。`LlmWireInitialContext` 保留初始 system/developer instruction 和工具池；`LlmWireInputItem` 有序联合保存 Message、InstructionUpdate、ToolDeclaration、ToolActivation 和 ToolDeactivation。`LlmWireToolDeclaration` 绑定完整工具、version、deferred；其 identity 为 `LlmWireToolDefinitionIdentity`。`LlmWireTranscript` 的 append 返回新快照，effectiveTools 是顺序重放的只读派生视图。snapshot 为旧语义写 llm4cj.transcript version 2，为 custom、显式 cache 或 typed audio 语义写 version 3；restore 读 version 1、2 和 3，两者返回 Result；version 1 中未保存的消息边界保持缺失。Messages dialect 不表示 developer role，因此构建请求时返回 `Unsupported`。`LlmWireToolResultBlock.content` 是 `LlmWireToolResultContent` 数组，每个元素是 text 或 image。
+`LlmWireRequest.transcript` 保存单一输入事实。`LlmWireInitialContext` 保留初始 system/developer instruction 和工具池；`LlmWireInputItem` 有序联合保存 Message、InstructionUpdate、ToolDeclaration、ToolActivation 和 ToolDeactivation。`LlmWireToolDeclaration` 绑定完整工具、version、deferred；其 identity 为 `LlmWireToolDefinitionIdentity`。`LlmWireTranscript` 的 append 返回新快照，`effectiveTools` 返回 `LlmWireResult<Array<LlmWireToolDefinition>>`，成功值是顺序重放的只读派生视图。snapshot 为旧语义写 llm4cj.transcript version 2，为 custom、显式 cache 或 typed audio 语义写 version 3；restore 读 version 1、2 和 3，两者返回 Result；version 1 中未保存的消息边界保持缺失。Messages dialect 不表示 developer role，因此构建请求时返回 `Unsupported`。`LlmWireToolResultBlock.content` 是 `LlmWireToolResultContent` 数组，每个元素是 text 或 image。
 
 `LlmWireCachePosition` 使用 InitialTool、InitialInstruction、MessageBlock 和 Item 指定原始 transcript 位置。`LlmWireCacheBreakpoint` 绑定位置与 lifetime；transcript 和 builder 保留独立的 cacheBreakpoints 数组。显式断点需要内置 Anthropic contract 和 `LlmWireCacheCapabilities.explicitBreakpoints`，按 tools → system → messages 校验目标、槽位和 TTL，不会移动断点。显式 metadata 随 snapshot v3 保存，可与 custom 语义共存；旧语义继续写 v2。详见[显式缓存断点](prompt-cache-breakpoints.md)。
 
@@ -40,11 +40,11 @@ usage 来源以 `LlmWireUsageSource.Unknown` 或 ProviderReported(provider, dial
 
 对应类型是 `LlmWireInputCapabilities`、`LlmWireThinkingCapabilities`、`LlmWireToolCapabilities`、`LlmWireOutputCapabilities` 和 `LlmWireCacheCapabilities`。
 
-`LlmWireModelProfile` 把模型名、dialect compatibility ID 和模型能力绑定在一起。工厂为 `openAiResponsesModelProfile`、`openAiCodexResponsesModelProfile`、`openAiChatModelProfile`、`anthropicMessagesModelProfile`、`deepSeekResponsesModelProfile`、`deepSeekChatModelProfile`、`deepSeekMessagesModelProfile` 和 `kimiChatModelProfile`。对应 codec 入口为 `openAiResponsesCodec`、`openAiCodexResponsesCodec`、`openAiChatCodec`、`anthropicMessagesCodec`、`deepSeekResponsesCodec`、`deepSeekChatCodec`、`deepSeekMessagesCodec` 和 `kimiChatCodec`；Kimi dialect 入口为 `kimiChatDialect`。codec 会拒绝与 profile 不一致的模型名或 dialect。原生更新支持的 model-profile 工厂还接受显式 endpoint/endpointProfile。
+模型画像和 Codec 工厂均返回 `LlmWireResult`，先匹配 `Ok(profile)`，再把 profile 传给对应 Codec 工厂。`LlmWireModelProfile` 把模型名、dialect compatibility ID 和模型能力绑定在一起。工厂为 `openAiResponsesModelProfile`、`openAiCodexResponsesModelProfile`、`openAiChatModelProfile`、`anthropicMessagesModelProfile`、`deepSeekResponsesModelProfile`、`deepSeekChatModelProfile`、`deepSeekMessagesModelProfile` 和 `kimiChatModelProfile`。对应 codec 入口为 `openAiResponsesCodec`、`openAiCodexResponsesCodec`、`openAiChatCodec`、`anthropicMessagesCodec`、`deepSeekResponsesCodec`、`deepSeekChatCodec`、`deepSeekMessagesCodec` 和 `kimiChatCodec`；Kimi dialect 入口为 `kimiChatDialect`。codec 会拒绝与 profile 不一致的模型名或 dialect。原生更新支持的 model-profile 工厂还接受显式 endpoint/endpointProfile。
 
 `LlmWireCodec` 的构造器不是稳定 public API；稳定调用方使用上述工厂。自定义 dialect 与 cache pre-warm 见[实验 API](experimental.md)；稳定 custom tool 与 grammar 见 [custom tools](custom-tools.md)。
 
-调用 `codec.newRequestBuilder()` 可复用 profile 中的模型和 codec 校验。builder 的 setter 检查局部输入，`build()` 返回 `LlmWireResult<LlmWireRequest>` 并执行完整请求校验。调用 `codec.encodeRequest(request, streaming: true)` 才会发送 streaming 字段；同一个 request 可用于固定响应和流式响应。
+`codec.newRequestBuilder()` 返回 `LlmWireResult<LlmWireRequestBuilder>`。`setInitialContext`、`setTranscript`、`append`、`appendMessage`、`setThinking`、`setMaxOutputTokens`、`setPromptCache` 和 `setCacheBreakpoints` 返回 `LlmWireResult<Unit>`，失败不修改 builder。其余无校验的 setter 仍返回 `Unit`。`build()` 返回 `LlmWireResult<LlmWireRequest>` 并执行完整请求校验。调用 `codec.encodeRequest(request, streaming: true)` 才会发送 streaming 字段；同一个 request 可用于固定响应和流式响应。
 
 公开 JSON 值使用不可变的 `LlmWireJson`，其类型由 `LlmWireJsonKind` 表示，对象工厂接收 `LlmWireJsonField`。parse、number、string、array、object 返回 `LlmWireResult<LlmWireJson>`；boolean 与 nullValue 直接返回值。输入、转义后的完整输出及容器组合均受 8 MiB/256 层限制。私有已验证 DOM 用于读取，getter 不暴露可变 provider JSON。numberLiteral 保留原数值词法，schema integer 与 enum 使用精确十进制值比较。迁移代码见[迁移指南](migrating-from-v0.2.md#处理可失败的-json-构造)。
 
@@ -74,11 +74,11 @@ usage 来源以 `LlmWireUsageSource.Unknown` 或 ProviderReported(provider, dial
 
 `LlmWireStreamBlockKind`、`LlmWireEventIdentity`、`LlmWireToolIdentity`、`LlmWireEvent`、`LlmWireStreamLimits`、`LlmWireSseLimits`、`LlmWireStreamUpdate`、`LlmWireStreamDecoder`。
 
-`LlmWireStreamDecoder.push` 接收 `String` 或 `Array<Byte>`，返回 `LlmWireResult<LlmWireStreamUpdate>`；`finish` 处理 EOF 并要求协议终态，`cancel` 幂等返回 `Cancelled`。`LlmWireEvent` 是 payload enum，包含 text/reasoning/refusal delta、tool identity、citation、usage、choice completion 与 terminal。
+`newStreamDecoder`、`newHttpStreamDecoder` 和 `newResponsesWebSocketSession` 均返回 `LlmWireResult`。`LlmWireStreamDecoder.push` 接收 `String` 或 `Array<Byte>`，返回 `LlmWireResult<LlmWireStreamUpdate>`；`finish` 处理 EOF 并要求协议终态，`cancel` 幂等返回 `Cancelled`。`LlmWireEvent` 是 payload enum，包含 text/reasoning/refusal delta、tool identity、citation、usage、choice completion 与 terminal。
 
 `LlmWireStreamLimits` 分别限制 total semantic、text、reasoning、tool arguments、retained state、block、tool call 与输入 provider event 数量；`LlmWireSseLimits` 限制 framing 与非 2xx error body。所有值在 decoder 构造后不可变。`maxEvents` 在每次 provider event 消费时计数，即使该事件不产生 public semantic event。
 
-`LlmWireResponsesWebSocketSession` 由 Codex codec 的 `newResponsesWebSocketSession(limits:)` 创建。`prepare(request)` 返回 `LlmWirePreparedWebSocketEvent`，其 body 是 UTF-8 JSON bytes；`push(Array<Byte>)` 接收一条完整 text message，返回 `LlmWireResult<LlmWireStreamUpdate>`。应用自行重组 WebSocket frame，处理 ping/pong 并管理连接。session 保证一条活动响应，只有已验证终态后才保存同连接 continuation 检查点。`finish()` 处理提前关闭，`cancel()` 建立取消终态。详情见[Codex 示例](codex-subscription.md)。
+`LlmWireResponsesWebSocketSession` 由 Codex codec 的 `newResponsesWebSocketSession(limits:)` 创建。`prepare(request)` 成功时，`Ok` 中的 `LlmWirePreparedWebSocketEvent` 提供 UTF-8 JSON 字节；失败时，`Err` 保留错误上下文。`push(Array<Byte>)` 接收一条完整 text message，返回 `LlmWireResult<LlmWireStreamUpdate>`。应用自行重组 WebSocket frame，处理 ping/pong 并管理连接。session 保证一条活动响应，只有已验证终态后才保存同连接 continuation 检查点。`finish()` 处理提前关闭，`cancel()` 建立取消终态。详情见[Codex 示例](codex-subscription.md)。
 
 ## 传输
 

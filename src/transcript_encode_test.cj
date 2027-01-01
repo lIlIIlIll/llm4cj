@@ -29,12 +29,12 @@ func nativeFixtureCodec(style: LlmWireContextUpdateStyle): LlmWireCodec {
     let endpoint = nativeFixtureEndpoint(style)
     let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))
     match (style) {
-        case LlmWireContextUpdateStyle.ResponsesAdditionalTools => openAiResponsesCodec(openAiResponsesModelProfile(endpoint.model,
-            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
-        case LlmWireContextUpdateStyle.AnthropicToolReferences => anthropicMessagesCodec(anthropicMessagesModelProfile(endpoint.model,
-            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
-        case _ => kimiChatCodec(kimiChatModelProfile(endpoint.model,
-            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+        case LlmWireContextUpdateStyle.ResponsesAdditionalTools => testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile(endpoint.model,
+            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
+        case LlmWireContextUpdateStyle.AnthropicToolReferences => testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile(endpoint.model,
+            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
+        case _ => testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile(endpoint.model,
+            capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
     }
 }
 
@@ -60,7 +60,7 @@ func nativeGolden(style: LlmWireContextUpdateStyle, name: String): Unit {
     let codec = nativeFixtureCodec(style)
     let transcript = nativeFixtureTranscript(style)
     let model = codec.modelProfile.getOrThrow().model
-    let encoded = codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))
+    let encoded = testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))))
     let file = File("fixtures/transcripts/" + name + ".json", OpenMode.Read)
     let fixture = parseWireJson(String.fromUtf8(readToEnd(file)))
     file.close()
@@ -73,7 +73,7 @@ func nativeGolden(style: LlmWireContextUpdateStyle, name: String): Unit {
         @Expect(headers[index].value, expectedHeaders[index]["value"].text)
     }
     let restored = nativeResult(LlmWireTranscript.restore(nativeResult(transcript.snapshot())))
-    @Expect(encoded.bodyText(), codec.encodeRequest(LlmWireRequest(model, restored, maxOutputTokens: Some(32))).bodyText())
+    @Expect(encoded.bodyText(), testWireValue(codec.encodeRequest(LlmWireRequest(model, restored, maxOutputTokens: Some(32)))).bodyText())
 }
 
 @Test
@@ -89,8 +89,8 @@ class TranscriptNativeEncodingTest {
 
     @TestCase
     func defaultProfilesDenyUpdates() {
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("gpt-6-sol", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))
-        expectLlmError("llm.context_update_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest("gpt-6-sol", nativeFixtureTranscript(LlmWireContextUpdateStyle.ResponsesAdditionalTools))) })
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt-6-sol", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))))
+        expectWireError("llm.context_update_unsupported", codec.encodeRequest(LlmWireRequest("gpt-6-sol", nativeFixtureTranscript(LlmWireContextUpdateStyle.ResponsesAdditionalTools))))
     }
 
     @TestCase
@@ -98,20 +98,20 @@ class TranscriptNativeEncodingTest {
         for (style in [LlmWireContextUpdateStyle.ResponsesAdditionalTools, LlmWireContextUpdateStyle.KimiSystemTools]) {
             let codec = nativeFixtureCodec(style)
             let transcript = nativeFixtureTranscript(style).append(LlmWireInputItem.ToolDeactivation(LlmWireToolDefinitionIdentity("C")))
-            expectLlmError("llm.context_update_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript)) })
+            expectWireError("llm.context_update_unsupported", codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript)))
         }
         let codec = nativeFixtureCodec(LlmWireContextUpdateStyle.AnthropicToolReferences)
         let transcript = LlmWireTranscript(items: [
             LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("History"))])),
             LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(nativeFixtureTool("new")))])
-        expectLlmError("llm.context_update_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32))) })
+        expectWireError("llm.context_update_unsupported", codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32))))
     }
 
     @TestCase
     func endpointBindingsAndContractVersionAreExact() {
         let endpoint = nativeFixtureEndpoint(LlmWireContextUpdateStyle.ResponsesAdditionalTools)
-        expectLlmError("llm.endpoint_profile_mismatch", { => let _ = openAiResponsesModelProfile("wrong-model", endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)) })
-        expectLlmError("llm.endpoint_profile_mismatch", { => let _ = openAiResponsesModelProfile(endpoint.model, endpoint: "https://other.example/responses", endpointProfile: Some(endpoint)) })
+        expectWireError("llm.endpoint_profile_mismatch", openAiResponsesModelProfile("wrong-model", endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+        expectWireError("llm.endpoint_profile_mismatch", openAiResponsesModelProfile(endpoint.model, endpoint: "https://other.example/responses", endpointProfile: Some(endpoint)))
         expectLlmError("llm.context_contract_version_unsupported", { => let _ = LlmWireEndpointProfile("bad-version", endpoint.model, endpoint.dialectId, endpoint.endpoint, 2, endpoint.capabilities, "fixture", "2026-10-01") })
         @Expect(endpoint.evidence, LlmWireCapabilityEvidence.CallerDeclared)
     }
@@ -122,8 +122,8 @@ class TranscriptNativeEncodingTest {
             let codec = nativeFixtureCodec(style)
             let transcript = nativeFixtureTranscript(style)
             let model = codec.modelProfile.getOrThrow().model
-            let before = parseWireJson(codec.encodeRequest(LlmWireRequest(model, transcript)).bodyText())
-            let after = parseWireJson(codec.encodeRequest(LlmWireRequest(model, transcript.append(LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(nativeFixtureTool("D")))))).bodyText())
+            let before = parseWireJson(testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript))).bodyText())
+            let after = parseWireJson(testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript.append(LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(nativeFixtureTool("D"))))))).bodyText())
             let field = if (style == LlmWireContextUpdateStyle.ResponsesAdditionalTools) { "input" } else { "messages" }
             let first = before[field].items; let next = after[field].items
             @Expect(next.size, first.size + 1)
@@ -135,8 +135,8 @@ class TranscriptNativeEncodingTest {
     @TestCase
     func betaCannotBeRemovedByCallerHeaders() {
         let codec = nativeFixtureCodec(LlmWireContextUpdateStyle.AnthropicToolReferences)
-        let prepared = codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model,
-            nativeFixtureTranscript(LlmWireContextUpdateStyle.AnthropicToolReferences), maxOutputTokens: Some(32)))
+        let prepared = testWireValue(codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model,
+            nativeFixtureTranscript(LlmWireContextUpdateStyle.AnthropicToolReferences), maxOutputTokens: Some(32))))
         let sent = nativeResult(prepared.materialize(userHeaders: [LlmWireHeader("anthropic-beta", "other-beta,mid-conversation-tool-changes-2026-07-01")]))
         @Expect(headerValue(sent.headers, "anthropic-beta"), "mid-conversation-tool-changes-2026-07-01,other-beta")
         match (prepared.materialize(userHeaders: [LlmWireHeader("content-type", "text/plain")])) {
@@ -146,19 +146,19 @@ class TranscriptNativeEncodingTest {
         let instructionOnly = LlmWireTranscript(items: [
             LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("History"))])),
             LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.System, "update"))])
-        @Expect(codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, instructionOnly, maxOutputTokens: Some(32))).requiredHeadersForTest().size, 0)
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, instructionOnly, maxOutputTokens: Some(32)))).requiredHeadersForTest().size, 0)
     }
 
     @TestCase
     func anthropicAutomaticCacheHasStableOwnership() {
         let endpoint = nativeFixtureEndpoint(LlmWireContextUpdateStyle.AnthropicToolReferences)
         let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true), cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.FiveMinutes]))
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile(endpoint.model, capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile(endpoint.model, capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
         let transcript = nativeFixtureTranscript(LlmWireContextUpdateStyle.AnthropicToolReferences)
         let cache = LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes)
-        let before = parseWireJson(codec.encodeRequest(LlmWireRequest(endpoint.model, transcript, maxOutputTokens: Some(32), promptCache: cache)).bodyText())
+        let before = parseWireJson(testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, transcript, maxOutputTokens: Some(32), promptCache: cache))).bodyText())
         let next = transcript.append(LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Text(LlmWireTextBlock("complete"))])))
-        let prepared = codec.encodeRequest(LlmWireRequest(endpoint.model, next, maxOutputTokens: Some(32), promptCache: cache))
+        let prepared = testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, next, maxOutputTokens: Some(32), promptCache: cache)))
         let after = parseWireJson(prepared.bodyText())
         for (field in ["tools", "system", "cache_control"]) { @Expect(canonicalToolSchema(before[field]), canonicalToolSchema(after[field])) }
         for (tool in after["tools"].items) { @Expect(tool.field("cache_control").isNone(), true) }
@@ -170,10 +170,10 @@ class TranscriptNativeEncodingTest {
     @TestCase
     func kimiReasoningFixedAndStreamedReplayRemainEquivalent() {
         let codec = nativeFixtureCodec(LlmWireContextUpdateStyle.KimiSystemTools)
-        let fixed = succeededReply(codec.decodeResponse("""
+        let fixed = succeededReply(testWireValue(codec.decodeResponse("""
             {"id":"r","model":"kimi-k3","choices":[{"index":0,"message":{"content":null,"reasoning_content":"plan","tool_calls":[{"id":"call-C","type":"function","function":{"name":"C","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}
-            """))
-        let decoder = codec.newStreamDecoder()
+            """)))
+        let decoder = testWireValue(codec.newStreamDecoder())
         let _ = decoder.push(event("""
             {"id":"r","model":"kimi-k3","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}
             """))
@@ -186,27 +186,27 @@ class TranscriptNativeEncodingTest {
         let streamed = succeededReply(decoder.push(event("[DONE]")))
         @Expect(fixed.blocks.size, 2); @Expect(streamed.blocks.size, 2)
         match ((fixed.blocks[0], streamed.blocks[0])) {
-            case (LlmWireOutputBlock.NativeReplay(a), LlmWireOutputBlock.NativeReplay(b)) => @Expect(a.snapshot(), b.snapshot()); @Expect(a.dialectId, "kimi.chat.v1")
+            case (LlmWireOutputBlock.NativeReplay(a), LlmWireOutputBlock.NativeReplay(b)) => @Expect(testWireValue(a.snapshot()), testWireValue(b.snapshot())); @Expect(a.dialectId, "kimi.chat.v1")
             case _ => @Fail("Kimi reasoning must retain its source-bound replay identity")
         }
         let original = nativeFixtureTranscript(LlmWireContextUpdateStyle.KimiSystemTools)
         let first = original.items
         var transcript = LlmWireTranscript(original.initialContext, items: [first[0], first[1]])
-        transcript = transcript.append(LlmWireInputItem.Message(fixed.toContinuationInput()[0]))
+        transcript = transcript.append(LlmWireInputItem.Message(testWireValue(fixed.toContinuationInput())[0]))
         transcript = transcript.append(LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("call-C", "done"))])))
         transcript = transcript.append(LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(nativeFixtureTool("D"))))
-        let prepared = codec.encodeRequest(LlmWireRequest("kimi-k3", transcript))
+        let prepared = testWireValue(codec.encodeRequest(LlmWireRequest("kimi-k3", transcript)))
         let messages = parseWireJson(prepared.bodyText())["messages"].items
         @Expect(messages[3]["reasoning_content"].text, "plan")
         @Expect(messages[3]["tool_calls"].items.size, 1)
         @Expect(messages[5].field("content").isNone(), true)
         let restored = nativeResult(LlmWireTranscript.restore(nativeResult(transcript.snapshot())))
-        @Expect(codec.encodeRequest(LlmWireRequest("kimi-k3", restored)).bodyText(), prepared.bodyText())
-        let other = deepSeekChatCodec(deepSeekChatModelProfile("kimi-k3", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest("kimi-k3", restored))).bodyText(), prepared.bodyText())
+        let other = testWireValue(deepSeekChatCodec(testWireValue(deepSeekChatModelProfile("kimi-k3", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))))
         let resultItem = transcript.items[3]
-        expectLlmError("llm.native_replay_dialect_mismatch", { => let _ = other.encodeRequest(LlmWireRequest("kimi-k3", LlmWireTranscript(
+        expectWireError("llm.native_replay_dialect_mismatch", other.encodeRequest(LlmWireRequest("kimi-k3", LlmWireTranscript(
             LlmWireInitialContext(tools: [LlmWireToolDeclaration(nativeFixtureTool("C"))]),
-            items: [first[0], LlmWireInputItem.Message(fixed.toContinuationInput()[0]), resultItem]))) })
+            items: [first[0], LlmWireInputItem.Message(testWireValue(fixed.toContinuationInput())[0]), resultItem]))))
     }
 
     @TestCase
@@ -218,9 +218,9 @@ class TranscriptNativeEncodingTest {
             endpoint.endpoint, 1, endpoint.capabilities, "caller", "2026-02-30") })
         let claimed = LlmWireEndpointProfile("bad", endpoint.model, endpoint.dialectId, endpoint.endpoint, 1,
             LlmWireContextUpdateCapabilities(toolReplacement: true), "caller", "2026-10-01")
-        let codec = kimiChatCodec(kimiChatModelProfile(endpoint.model, endpoint: endpoint.endpoint, endpointProfile: Some(claimed)))
-        expectLlmError("llm.endpoint_profile_capability_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest(endpoint.model,
-            LlmWireTranscript(items: messageItems(validMessages())))) })
+        let codec = testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile(endpoint.model, endpoint: endpoint.endpoint, endpointProfile: Some(claimed)))))
+        expectWireError("llm.endpoint_profile_capability_unsupported", codec.encodeRequest(LlmWireRequest(endpoint.model,
+            LlmWireTranscript(items: messageItems(validMessages())))))
         @Expect(validProfileEvidenceDate("2024-02-29"), true)
         @Expect(validProfileEvidenceDate("2023-02-29"), false)
     }
@@ -230,17 +230,17 @@ class TranscriptNativeEncodingTest {
         let endpoint = nativeFixtureEndpoint(LlmWireContextUpdateStyle.KimiSystemTools)
         let claimed = LlmWireEndpointProfile("other.kimi", "kimi-k2.5", endpoint.dialectId, endpoint.endpoint, 1,
             endpoint.capabilities, "caller", "2026-10-01")
-        let other = kimiChatCodec(kimiChatModelProfile(claimed.model, endpoint: endpoint.endpoint, endpointProfile: Some(claimed)))
-        expectLlmError("llm.endpoint_profile_capability_unsupported", { => let _ = other.encodeRequest(LlmWireRequest(claimed.model,
-            LlmWireTranscript(items: messageItems(validMessages())))) })
+        let other = testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile(claimed.model, endpoint: endpoint.endpoint, endpointProfile: Some(claimed)))))
+        expectWireError("llm.endpoint_profile_capability_unsupported", other.encodeRequest(LlmWireRequest(claimed.model,
+            LlmWireTranscript(items: messageItems(validMessages())))))
         let codec = nativeFixtureCodec(LlmWireContextUpdateStyle.KimiSystemTools)
         let original = nativeFixtureTranscript(LlmWireContextUpdateStyle.KimiSystemTools)
         let items = original.items
         items[4] = LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(LlmWireToolResultBlock("call-C", [
             LlmWireToolResultContent.Text(LlmWireTextBlock("one")), LlmWireToolResultContent.Text(LlmWireTextBlock("two"))]))]))
-        expectLlmError("llm.kimi_tool_result_content_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest(endpoint.model,
-            LlmWireTranscript(original.initialContext, items: items))) })
-        let messages = parseWireJson(codec.encodeRequest(LlmWireRequest(endpoint.model, original)).bodyText())["messages"].items
+        expectWireError("llm.kimi_tool_result_content_unsupported", codec.encodeRequest(LlmWireRequest(endpoint.model,
+            LlmWireTranscript(original.initialContext, items: items))))
+        let messages = parseWireJson(testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, original))).bodyText())["messages"].items
         @Expect(messages[2].field("tools").isSome(), true)
         @Expect(messages[2].field("content").isNone(), true)
     }
@@ -267,7 +267,7 @@ class TranscriptNativeEncodingTest {
                 instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "fixed instruction")], tools: declarations.toArray()), items: history.toArray())
             let model = codec.modelProfile.getOrThrow().model
             let field = if (style == LlmWireContextUpdateStyle.ResponsesAdditionalTools) { "input" } else { "messages" }
-            var previous = parseWireJson(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))).bodyText())
+            var previous = parseWireJson(testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))).bodyText())
             let updates = ArrayList<LlmWireInputItem>()
             updates.add(if (anthropic) { LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("C")) }
                 else { LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(nativeFixtureTool("C"))) })
@@ -281,7 +281,7 @@ class TranscriptNativeEncodingTest {
             for (update in updates) {
                 transcript = transcript.append(update); pendingAppends++
                 match (update) { case LlmWireInputItem.Message(message) => if (message.role == LlmWireRole.Assistant) { continue }; case _ => () }
-                let prepared = codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))
+                let prepared = testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))))
                 let next = parseWireJson(prepared.bodyText())
                 let prefix = previous[field].items; let appended = next[field].items
                 @Expect(appended.size, prefix.size + pendingAppends)
@@ -289,12 +289,12 @@ class TranscriptNativeEncodingTest {
                 @Expect(canonicalToolSchema(previous["tools"]), canonicalToolSchema(next["tools"]))
                 for (_ in 0..3) {
                     transcript = nativeResult(LlmWireTranscript.restore(nativeResult(transcript.snapshot())))
-                    @Expect(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))).bodyText(), prepared.bodyText())
+                    @Expect(testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))).bodyText(), prepared.bodyText())
                 }
                 previous = next; pendingAppends = 0
             }
             var hasC = false; var hasD = false
-            for (tool in transcript.effectiveTools) { if (tool.name == "C") { hasC = true }; if (tool.name == "D") { hasD = true } }
+            for (tool in testWireValue(transcript.effectiveTools)) { if (tool.name == "C") { hasC = true }; if (tool.name == "D") { hasD = true } }
             @Expect(hasD, true); @Expect(hasC, !anthropic)
         }
     }
@@ -346,8 +346,8 @@ class TranscriptNativeEncodingTest {
             let profile = LlmWireEndpointProfile("hard-limits", "gpt-6-sol", "openai.chat.v1", endpoint, 1, claim, "caller", "2026-10-01")
             let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: capabilities,
                 modelProfile: Some(LlmWireModelProfile(profile.model, profile.dialectId, capabilities, endpoint: endpoint, endpointProfile: Some(profile))))
-            expectLlmError("llm.endpoint_profile_capability_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest(profile.model,
-                LlmWireTranscript(items: messageItems(validMessages())))) })
+            expectWireError("llm.endpoint_profile_capability_unsupported", codec.encodeRequest(LlmWireRequest(profile.model,
+                LlmWireTranscript(items: messageItems(validMessages())))))
         }
         expectIllegalArgument({ => let _ = LlmWireDialectContract("mismatched.context", LlmWireProtocol.ChatCompletions,
             LlmWireRequestStyle.OpenAiChat, LlmWireOutputTokenField.MaxCompletionTokens,
@@ -361,13 +361,13 @@ class TranscriptNativeEncodingTest {
         let endpoint = nativeFixtureEndpoint(LlmWireContextUpdateStyle.ResponsesAdditionalTools)
         let profile = LlmWireEndpointProfile("declaration.only", endpoint.model, endpoint.dialectId, endpoint.endpoint, 1,
             LlmWireContextUpdateCapabilities(toolDeclaration: true), "caller", "2026-10-01")
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile(endpoint.model, capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)),
-            endpoint: endpoint.endpoint, endpointProfile: Some(profile)))
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile(endpoint.model, capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)),
+            endpoint: endpoint.endpoint, endpointProfile: Some(profile)))))
         let history = LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("History"))]))
         for (role in [LlmWireInstructionRole.System, LlmWireInstructionRole.Developer]) {
             try {
-                let _ = codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(items: [history,
-                    LlmWireInputItem.InstructionUpdate(LlmWireInstruction(role, "update"))])))
+                let _ = testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(items: [history,
+                    LlmWireInputItem.InstructionUpdate(LlmWireInstruction(role, "update"))]))))
                 @Fail("declaration grant must not grant instruction updates")
             } catch (error: LlmWireError) {
                 @Expect(error.code, "llm.context_update_unsupported"); @Expect(error.inputItemIndex, 1)
@@ -376,13 +376,13 @@ class TranscriptNativeEncodingTest {
         }
         let deferred = LlmWireToolDeclaration(nativeFixtureTool("later"), deferred: true)
         try {
-            let _ = codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(items: [history, LlmWireInputItem.ToolDeclaration(deferred)])))
+            let _ = testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(items: [history, LlmWireInputItem.ToolDeclaration(deferred)]))))
             @Fail("declaration grant must not grant pool extension")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.context_update_unsupported"); @Expect(error.missingCapability, "deferred_pool_extension"); @Expect(error.toolName, "later")
         }
         try {
-            let _ = codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(LlmWireInitialContext(tools: [deferred]), items: [history])))
+            let _ = testWireValue(codec.encodeRequest(LlmWireRequest(endpoint.model, LlmWireTranscript(LlmWireInitialContext(tools: [deferred]), items: [history]))))
             @Fail("declaration grant must not grant initial deferred pools")
         } catch (error: LlmWireError) {
             @Expect(error.missingCapability, "deferred_tool_pool"); @Expect(error.inputItemIndex, -1)
@@ -398,8 +398,8 @@ class TranscriptNativeEncodingTest {
             let original = LlmWireTranscript(LlmWireInitialContext(tools: [declaration]), items: [history])
             let duplicate = LlmWireTranscript(LlmWireInitialContext(tools: [declaration, declaration]), items: [history, LlmWireInputItem.ToolDeclaration(declaration)])
             let model = codec.modelProfile.getOrThrow().model
-            @Expect(codec.encodeRequest(LlmWireRequest(model, original, maxOutputTokens: Some(32))).bodyText(),
-                codec.encodeRequest(LlmWireRequest(model, duplicate, maxOutputTokens: Some(32))).bodyText())
+            @Expect(testWireValue(codec.encodeRequest(LlmWireRequest(model, original, maxOutputTokens: Some(32)))).bodyText(),
+                testWireValue(codec.encodeRequest(LlmWireRequest(model, duplicate, maxOutputTokens: Some(32)))).bodyText())
         }
     }
 }

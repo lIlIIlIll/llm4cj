@@ -261,31 +261,31 @@ class TranscriptSnapshotTest {
         @Expect(original.items.size, 1)
         @Expect(appended.items.size, 2)
         @Expect(transcriptSnapshotText(original), originalSnapshot)
-        let builder = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newRequestBuilder(model: "model")
-        builder.setTranscript(original)
+        let builder = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newRequestBuilder(model: "model"))
+        testWireValue(builder.setTranscript(original))
         let request = transcriptTestValue(builder.build())
         builder.reset()
-        builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "new baseline")]))
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("new input"))]))
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "new baseline")])))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("new input"))])))
         @Expect(transcriptSnapshotText(request.transcript), originalSnapshot)
-        try { builder.setInitialContext(LlmWireInitialContext()); @Fail("baseline rewrite must fail") }
+        try { testWireValue(builder.setInitialContext(LlmWireInitialContext())); @Fail("baseline rewrite must fail") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.initial_context_already_started") }
-        try { builder.setTranscript(original); @Fail("transcript replacement after append must fail") }
+        try { testWireValue(builder.setTranscript(original)); @Fail("transcript replacement after append must fail") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.initial_context_already_started") }
     }
 
     @TestCase
     func rejectedBuilderAppendDoesNotMutateEarlierInput() {
-        let builder = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newRequestBuilder(model: "model")
+        let builder = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newRequestBuilder(model: "model"))
         try {
-            builder.setTranscript(LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")])))
+            testWireValue(builder.setTranscript(LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")]))))
             @Fail("invalid initial context must fail before assignment")
         } catch (error: LlmWireError) { @Expect(error.code, "llm.instruction_empty"); @Expect(error.phase, Some(LlmTransportPhase.Encode)) }
         try {
-            builder.setTranscript(LlmWireTranscript(items: [LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, []))]))
+            testWireValue(builder.setTranscript(LlmWireTranscript(items: [LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, []))])))
             @Fail("invalid input item must fail before assignment")
         } catch (error: LlmWireError) { @Expect(error.code, "llm.message_empty"); @Expect(error.inputItemIndex, 0) }
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("prepared prefix"))]))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("prepared prefix"))])))
         let before = transcriptSnapshotText(transcriptTestValue(builder.build()).transcript)
         let invalidItems = [
             LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.System, " ")),
@@ -294,7 +294,7 @@ class TranscriptSnapshotTest {
             LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, []))
         ]
         for (item in invalidItems) {
-            try { builder.append(item); @Fail("invalid append must fail") }
+            try { testWireValue(builder.append(item)); @Fail("invalid append must fail") }
             catch (error: LlmWireError) {
                 @Expect(error.inputItemIndex, 1)
                 @Expect(error.dialectId, "openai.responses.v1")
@@ -302,10 +302,10 @@ class TranscriptSnapshotTest {
             }
             @Expect(transcriptSnapshotText(transcriptTestValue(builder.build()).transcript), before)
         }
-        builder.append(LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.System, "valid update")))
-        builder.append(LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(LlmWireTool("valid", "", LlmWireJson.fromJsonNode(wireJsonObject([]))))))
-        builder.append(LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("valid")))
-        builder.append(LlmWireInputItem.ToolDeactivation(LlmWireToolDefinitionIdentity("valid")))
+        testWireValue(builder.append(LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.System, "valid update"))))
+        testWireValue(builder.append(LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(LlmWireTool("valid", "", LlmWireJson.fromJsonNode(wireJsonObject([])))))))
+        testWireValue(builder.append(LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("valid"))))
+        testWireValue(builder.append(LlmWireInputItem.ToolDeactivation(LlmWireToolDefinitionIdentity("valid"))))
         match (builder.build()) { case LlmWireResult.Err(error) => @Expect(error.kind, LlmWireErrorKind.Unsupported); case _ => @Fail("unprofiled updates must fail preflight") }
     }
 }

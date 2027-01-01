@@ -19,13 +19,13 @@ func customAcceptanceRequestBody(codec: LlmWireCodec, text: String, tools!: Arra
         LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock(text))]))
     ])
     let request = LlmWireRequest("model", transcript, maxOutputTokens: Some(8))
-    String.fromUtf8(customResult(codec.encodeRequest(request).materialize()).body)
+    String.fromUtf8(customResult(testWireValue(codec.encodeRequest(request)).materialize()).body)
 }
 
 func customAcceptanceOtherCodecs(): Array<LlmWireCodec> {
     let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))
-    [openAiChatCodec(openAiChatModelProfile("model", capabilities: capabilities)),
-        anthropicMessagesCodec(anthropicMessagesModelProfile("model", capabilities: capabilities))]
+    [testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model", capabilities: capabilities)))),
+        testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model", capabilities: capabilities))))]
 }
 
 @Test
@@ -112,7 +112,7 @@ class CustomAcceptanceTest {
     func terminalOnlyPartialTextUsesTheSameExactInputBudget() {
         let codec = customCodec()
         let event = "data: {\"type\":\"response.incomplete\",\"response\":" + customEnvelope(customItem(input: "raw["), status: "incomplete") + "}\n\n"
-        let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 4))
+        let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 4)))
         let update = customResult(decoder.push(event.toArray()))
         match (update.terminal.getOrThrow()) {
             case LlmWireTerminal.Completed(reply) =>
@@ -120,7 +120,7 @@ class CustomAcceptanceTest {
                 @Expect(reply.toContinuationInput(0).isOk(), false)
             case _ => @Fail("incomplete terminal must retain diagnostic text")
         }
-        let bounded = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 3))
+        let bounded = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 3)))
         match (bounded.push(event.toArray())) {
             case LlmWireResult.Err(error) =>
                 @Expect(error.code, "llm.stream_tool_arguments_too_large")

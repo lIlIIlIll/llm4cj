@@ -9,7 +9,7 @@ func codexContextRegressionCodec(capabilities: LlmWireContextUpdateCapabilities,
         capabilities, "offline-protocol-fixture", "2026-10-18")
     let model = LlmWireModelProfile("model", dialect.compatibilityId, LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)),
         endpoint: endpoint.endpoint, endpointProfile: Some(endpoint))
-    if (regular) { openAiResponsesCodec(model) } else { openAiCodexResponsesCodec(model) }
+    if (regular) { testWireValue(openAiResponsesCodec(model)) } else { testWireValue(openAiCodexResponsesCodec(model)) }
 }
 
 func codexContextRegressionRequest(role: LlmWireInstructionRole): LlmWireRequest {
@@ -40,16 +40,16 @@ class CodexContextRegressionTest {
             let codec = codexContextRegressionCodec(claim)
             let request = codexContextRegressionRequest(LlmWireInstructionRole.System)
             try {
-                let _ = codec.encodeRequest(request, streaming: true).materialize()
+                let _ = testWireValue(codec.encodeRequest(request, streaming: true)).materialize()
                 @Fail("Codex system update claims must fail before request bytes")
             } catch (error: LlmWireError) {
                 @Expect(error.code, "llm.endpoint_profile_capability_unsupported")
                 @Expect(error.profileId, "codex.context.fixture"); @Expect(error.contractVersion, 1)
                 @Expect(error.dialectId, "openai.codex.responses.v1")
             }
-            let ws = codec.newResponsesWebSocketSession()
+            let ws = testWireValue(codec.newResponsesWebSocketSession())
             try {
-                let _ = ws.prepare(request)
+                let _ = testWireValue(ws.prepare(request))
                 @Fail("Codex system update claims must fail before a WebSocket frame")
             } catch (error: LlmWireError) {
                 @Expect(error.code, "llm.endpoint_profile_capability_unsupported")
@@ -63,7 +63,7 @@ class CodexContextRegressionTest {
         let allowed = LlmWireContextUpdateCapabilities(appendDeveloperInstruction: true, toolDeclaration: true)
         for (codec in [codexContextRegressionCodec(allowed), codexTestCodec()]) {
             try {
-                let _ = codec.encodeRequest(codexContextRegressionRequest(LlmWireInstructionRole.System), streaming: true)
+                let _ = testWireValue(codec.encodeRequest(codexContextRegressionRequest(LlmWireInstructionRole.System), streaming: true))
                 @Fail("Codex system updates are not supported")
             } catch (error: LlmWireError) {
                 @Expect(error.code, "llm.context_update_unsupported")
@@ -71,7 +71,7 @@ class CodexContextRegressionTest {
             }
         }
         try {
-            let _ = codexTestCodec().encodeRequest(codexContextRegressionRequest(LlmWireInstructionRole.Developer), streaming: true)
+            let _ = testWireValue(codexTestCodec().encodeRequest(codexContextRegressionRequest(LlmWireInstructionRole.Developer), streaming: true))
             @Fail("Codex developer updates still require an endpoint grant")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.context_update_unsupported")
@@ -89,8 +89,8 @@ class CodexContextRegressionTest {
             LlmWireInputItem.ToolDeclaration(LlmWireToolDeclaration(tool)), LlmWireInputItem.Message(codexText("last"))])
         let request = LlmWireRequest("model", transcript)
         let http = codexJson(codexHttpBody(codec, request))
-        let ws = codec.newResponsesWebSocketSession()
-        let frame = codexJson(String.fromUtf8(ws.prepare(request).body))
+        let ws = testWireValue(codec.newResponsesWebSocketSession())
+        let frame = codexJson(String.fromUtf8(testWireValue(ws.prepare(request)).body))
         for (root in [http, frame]) {
             @Expect(root.field("instructions").getOrThrow().stringValue(), Some("preamble"))
             let input = root.field("input").getOrThrow().values()

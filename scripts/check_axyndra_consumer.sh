@@ -27,6 +27,7 @@ git -C "$work" apply "$root/support/axyndra/contract-migration.patch"
   python3 scripts/dependency_pin_gate_test.py
 )
 if [[ "$mode" == local ]]; then
+  git -C "$work" apply "$root/support/axyndra/result-migration.patch"
   python3 - "$work" "$root" <<'PY'
 import pathlib, re, sys
 work, root = pathlib.Path(sys.argv[1]), sys.argv[2]

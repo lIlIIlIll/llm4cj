@@ -4,7 +4,7 @@
 
 ## 自定义 dialect
 
-`LlmWireStandardDialect` 和 `customDialectCodec` 允许在 Responses、Chat Completions 或 Messages 现有 envelope 内复用声明式 request style。实验 dialect：
+`LlmWireStandardDialect` 和 `customDialectCodec` 允许在 Responses、Chat Completions 或 Messages 现有 envelope 内复用声明式 request style。`customDialectCodec` 返回 `LlmWireResult<LlmWireCodec>`。实验 dialect：
 
 - 必须使用非保留 compatibility ID；
 - 只能使用核心已有的字段映射；

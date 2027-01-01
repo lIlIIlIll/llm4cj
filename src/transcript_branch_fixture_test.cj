@@ -70,9 +70,9 @@ func branchFixtureCodec(name: String, fixture: LlmWireJson): LlmWireCodec {
         profile.field("dialect").getOrThrow().stringValue().getOrThrow(), endpoint, 1, updates,
         fixture.field("source").getOrThrow().stringValue().getOrThrow(), "2026-10-01")
     match (name) {
-        case "openai-responses" => openAiResponsesCodec(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
-        case "anthropic-messages" => anthropicMessagesCodec(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
-        case _ => kimiChatCodec(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
+        case "openai-responses" => testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
+        case "anthropic-messages" => testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
+        case _ => testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
     }
 }
 
@@ -89,7 +89,7 @@ class TranscriptBranchFixtureTests {
             let codec = branchFixtureCodec(name, provenance)
             let model = codec.modelProfile.getOrThrow().model
             let original = branchSnapshot(source)
-            let originalBody = branchValue(codec.encodeRequest(LlmWireRequest(model, source, maxOutputTokens: Some(32))).materialize()).body
+            let originalBody = branchValue(testWireValue(codec.encodeRequest(LlmWireRequest(model, source, maxOutputTokens: Some(32)))).materialize()).body
             @Expect(sameBranchJson(branchJson(String.fromUtf8(originalBody)), provenance.field("body").getOrThrow()), true)
             let prefix = branchValue(source.forkAt(boundary))
             let prefixSnapshot = branchJson(branchSnapshot(prefix))
@@ -97,7 +97,7 @@ class TranscriptBranchFixtureTests {
             @Expect(sameBranchJson(prefixSnapshot.field("initial_context").getOrThrow(), branchJson(original).field("initial_context").getOrThrow()), true)
             let continuation = branchValue(prefix.appendContinuation(LlmWireReply(blocks: [LlmWireOutputBlock.Text(LlmWireTextBlock("branch continuation"))])))
             for ((transcript, key) in [(prefix, "prefix_body"), (continuation, "continuation_body")]) {
-                let prepared = branchValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))).materialize())
+                let prepared = branchValue(testWireValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))).materialize())
                 @Expect(sameBranchJson(branchJson(String.fromUtf8(prepared.body)), expected.field(key).getOrThrow()), true)
                 let headers = expected.field("headers").getOrThrow().values()
                 @Expect(prepared.headers.size, headers.size)

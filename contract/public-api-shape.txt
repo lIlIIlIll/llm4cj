@@ -127,12 +127,12 @@ LlmWireCitation member public let title : String
 LlmWireCitation member public let url : String
 LlmWireCitationKind cases Url | File | CharacterRange | PageRange | ContentBlockRange | WebSearchResult | SearchResult
 LlmWireCodec member public func decodeResponse ( response : LlmWireHttpResponse , nowEpochMillis ! : Int64 = DateTime . now ( timeZone : TimeZone . UTC ) . toUnixTimeStamp ( ) . toMilliseconds ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireResponseState >
-LlmWireCodec member public func decodeResponse ( source : String , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResponseState
-LlmWireCodec member public func encodeRequest ( request : LlmWireRequest , streaming ! : Bool = false ) : LlmWirePreparedRequest
+LlmWireCodec member public func decodeResponse ( source : String , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireResponseState >
+LlmWireCodec member public func encodeRequest ( request : LlmWireRequest , streaming ! : Bool = false ) : LlmWireResult < LlmWirePreparedRequest >
 LlmWireCodec member public func newHttpStreamDecoder ( statusCode : Int64 , headers ! : Array < LlmWireHeader > = [ ] , limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , nowEpochMillis ! : Int64 = DateTime . now ( timeZone : TimeZone . UTC ) . toUnixTimeStamp ( ) . toMilliseconds ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireStreamDecoder >
-LlmWireCodec member public func newRequestBuilder ( model ! : String = "" ) : LlmWireRequestBuilder
-LlmWireCodec member public func newResponsesWebSocketSession ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) ) : LlmWireResponsesWebSocketSession
-LlmWireCodec member public func newStreamDecoder ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireStreamDecoder
+LlmWireCodec member public func newRequestBuilder ( model ! : String = "" ) : LlmWireResult < LlmWireRequestBuilder >
+LlmWireCodec member public func newResponsesWebSocketSession ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) ) : LlmWireResult < LlmWireResponsesWebSocketSession >
+LlmWireCodec member public func newStreamDecoder ( limits ! : LlmWireStreamLimits = LlmWireStreamLimits ( ) , sseLimits ! : LlmWireSseLimits = LlmWireSseLimits ( ) , responseContext ! : ? LlmWireResponseContext = None ) : LlmWireResult < LlmWireStreamDecoder >
 LlmWireCodec member public let capabilities : LlmWireCapabilities
 LlmWireCodec member public let dialect : LlmWireDialect
 LlmWireCodec member public let modelProfile : ? LlmWireModelProfile
@@ -310,7 +310,7 @@ LlmWireModelProfile member public let dialectId : String
 LlmWireModelProfile member public let endpoint : String
 LlmWireModelProfile member public let endpointProfile : ? LlmWireEndpointProfile
 LlmWireModelProfile member public let model : String
-LlmWireNativeReplayBlock member public func snapshot ( ) : String
+LlmWireNativeReplayBlock member public func snapshot ( ) : LlmWireResult < String >
 LlmWireNativeReplayBlock member public let assistantTurnIndex : Int64
 LlmWireNativeReplayBlock member public let blockOrder : Int64
 LlmWireNativeReplayBlock member public let completion : LlmWireOpaqueCompletion
@@ -321,7 +321,7 @@ LlmWireNativeReplayBlock member public let nativeType : String
 LlmWireNativeReplayBlock member public let protocol : LlmWireProtocol
 LlmWireNativeReplayBlock member public let schemaVersion : Int64
 LlmWireNativeReplayBlock member public let scope : LlmWireNativeReplayScope
-LlmWireNativeReplayBlock member public static func restore ( snapshot : String ) : LlmWireNativeReplayBlock
+LlmWireNativeReplayBlock member public static func restore ( snapshot : String ) : LlmWireResult < LlmWireNativeReplayBlock >
 LlmWireNativeReplayScope cases AssistantTurn | Conversation
 LlmWireOpaqueBlock member public func snapshot ( ) : String
 LlmWireOpaqueBlock member public let completion : LlmWireOpaqueCompletion
@@ -352,7 +352,7 @@ LlmWireRefusalBlock member public let category : ? String
 LlmWireRefusalBlock member public let explanation : ? String
 LlmWireRefusalBlock member public let logprobs : Array < LlmWireTokenLogprob >
 LlmWireRefusalBlock member public let text : String
-LlmWireReply member public func toContinuationInput ( ) : Array < LlmWireMessage >
+LlmWireReply member public func toContinuationInput ( ) : LlmWireResult < Array < LlmWireMessage > >
 LlmWireReply member public func toContinuationInput ( choiceIndex : Int64 ) : LlmWireResult < Array < LlmWireMessage > >
 LlmWireReply member public init ( responseId ! : String = "" , model ! : String = "" , blocks ! : Array < LlmWireOutputBlock > = [ ] , usage ! : LlmWireUsage = LlmWireUsage ( ) , rawStopReason ! : String = "" , choices ! : Array < LlmWireChoice > = [ ] )
 LlmWireReply member public let blocks : Array < LlmWireOutputBlock >
@@ -375,22 +375,22 @@ LlmWireRequest member public let structuredOutput : LlmWireStructuredOutput
 LlmWireRequest member public let thinkingMode : LlmWireThinkingMode
 LlmWireRequest member public let toolChoice : LlmWireToolChoice
 LlmWireRequest member public let transcript : LlmWireTranscript
-LlmWireRequestBuilder member public func append ( item : LlmWireInputItem ) : Unit
-LlmWireRequestBuilder member public func appendMessage ( message : LlmWireMessage ) : Unit
+LlmWireRequestBuilder member public func append ( item : LlmWireInputItem ) : LlmWireResult < Unit >
+LlmWireRequestBuilder member public func appendMessage ( message : LlmWireMessage ) : LlmWireResult < Unit >
 LlmWireRequestBuilder member public func build ( ) : LlmWireResult < LlmWireRequest >
 LlmWireRequestBuilder member public func reset ( ) : Unit
 LlmWireRequestBuilder member public func setAudioOutput ( value : ? LlmWireAudioOutputOptions ) : Unit
-LlmWireRequestBuilder member public func setCacheBreakpoints ( values : Array < LlmWireCacheBreakpoint > ) : Unit
+LlmWireRequestBuilder member public func setCacheBreakpoints ( values : Array < LlmWireCacheBreakpoint > ) : LlmWireResult < Unit >
 LlmWireRequestBuilder member public func setGenerationSpeed ( value : LlmWireGenerationSpeed ) : Unit
-LlmWireRequestBuilder member public func setInitialContext ( context : LlmWireInitialContext ) : Unit
-LlmWireRequestBuilder member public func setMaxOutputTokens ( value : ? Int64 ) : Unit
+LlmWireRequestBuilder member public func setInitialContext ( context : LlmWireInitialContext ) : LlmWireResult < Unit >
+LlmWireRequestBuilder member public func setMaxOutputTokens ( value : ? Int64 ) : LlmWireResult < Unit >
 LlmWireRequestBuilder member public func setParallelToolCalls ( value : ? Bool ) : Unit
-LlmWireRequestBuilder member public func setPromptCache ( value : LlmWirePromptCache , routingKey ! : ? String = None ) : Unit
+LlmWireRequestBuilder member public func setPromptCache ( value : LlmWirePromptCache , routingKey ! : ? String = None ) : LlmWireResult < Unit >
 LlmWireRequestBuilder member public func setServiceTier ( value : LlmWireServiceTier ) : Unit
 LlmWireRequestBuilder member public func setStructuredOutput ( value : LlmWireStructuredOutput ) : Unit
-LlmWireRequestBuilder member public func setThinking ( mode : LlmWireThinkingMode , effort ! : LlmWireReasoningEffort = LlmWireReasoningEffort . ProviderDefault ) : Unit
+LlmWireRequestBuilder member public func setThinking ( mode : LlmWireThinkingMode , effort ! : LlmWireReasoningEffort = LlmWireReasoningEffort . ProviderDefault ) : LlmWireResult < Unit >
 LlmWireRequestBuilder member public func setToolChoice ( value : LlmWireToolChoice ) : Unit
-LlmWireRequestBuilder member public func setTranscript ( value : LlmWireTranscript ) : Unit
+LlmWireRequestBuilder member public func setTranscript ( value : LlmWireTranscript ) : LlmWireResult < Unit >
 LlmWireRequestCapabilityReport member public let complete : Bool
 LlmWireRequestCapabilityReport member public let contractVersion : Int64
 LlmWireRequestCapabilityReport member public let profileId : String
@@ -407,7 +407,7 @@ LlmWireResponseContext member public let requestedAudioFormat : ? LlmWireAudioFo
 LlmWireResponseState cases Pending ( LlmWirePendingReply ) | Terminal ( LlmWireTerminal )
 LlmWireResponsesWebSocketSession member public func cancel ( ) : LlmWireResult < LlmWireTerminal >
 LlmWireResponsesWebSocketSession member public func finish ( ) : LlmWireResult < LlmWireStreamUpdate >
-LlmWireResponsesWebSocketSession member public func prepare ( request : LlmWireRequest ) : LlmWirePreparedWebSocketEvent
+LlmWireResponsesWebSocketSession member public func prepare ( request : LlmWireRequest ) : LlmWireResult < LlmWirePreparedWebSocketEvent >
 LlmWireResponsesWebSocketSession member public func push ( message : Array < Byte > ) : LlmWireResult < LlmWireStreamUpdate >
 LlmWireResult cases Ok ( T ) | Err ( LlmWireError )
 LlmWireResult member public func isOk ( ) : Bool
@@ -517,7 +517,7 @@ LlmWireTranscript member public init ( initialContext : LlmWireInitialContext , 
 LlmWireTranscript member public init ( items ! : Array < LlmWireInputItem > = [ ] , cacheBreakpoints ! : Array < LlmWireCacheBreakpoint > = [ ] )
 LlmWireTranscript member public let initialContext : LlmWireInitialContext
 LlmWireTranscript member public prop cacheBreakpoints : Array < LlmWireCacheBreakpoint > accessors get ( )
-LlmWireTranscript member public prop effectiveTools : Array < LlmWireToolDefinition > accessors get ( )
+LlmWireTranscript member public prop effectiveTools : LlmWireResult < Array < LlmWireToolDefinition > > accessors get ( )
 LlmWireTranscript member public prop items : Array < LlmWireInputItem > accessors get ( )
 LlmWireTranscript member public static func restore ( snapshot : String ) : LlmWireResult < LlmWireTranscript >
 LlmWireUsage member public init ( inputTokens ! : ? Int64 = None , outputTokens ! : ? Int64 = None , reasoningTokens ! : ? Int64 = None , cacheReadTokens ! : ? Int64 = None , cacheWriteTokens ! : ? Int64 = None , totalTokens ! : ? Int64 = None , webSearchRequests ! : ? Int64 = None , webFetchRequests ! : ? Int64 = None , serviceTier ! : ? String = None , source ! : LlmWireUsageSource = LlmWireUsageSource . Unknown , audioInputTokens ! : ? Int64 = None , audioOutputTokens ! : ? Int64 = None )
@@ -635,33 +635,33 @@ public enum LlmWireTerminal
 public enum LlmWireToolArguments
 public enum LlmWireToolDefinition
 public enum LlmWireToolResultContent
-public func anthropicMessagesCodec ( profile : LlmWireModelProfile , provider ! : String = "anthropic" ) : LlmWireCodec
+public func anthropicMessagesCodec ( profile : LlmWireModelProfile , provider ! : String = "anthropic" ) : LlmWireResult < LlmWireCodec >
 public func anthropicMessagesDialect ( ) : LlmWireDialect
-public func anthropicMessagesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireModelProfile
-public func deepSeekChatCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireCodec
+public func anthropicMessagesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireResult < LlmWireModelProfile >
+public func deepSeekChatCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireResult < LlmWireCodec >
 public func deepSeekChatDialect ( ) : LlmWireDialect
-public func deepSeekChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireModelProfile
-public func deepSeekMessagesCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireCodec
+public func deepSeekChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireResult < LlmWireModelProfile >
+public func deepSeekMessagesCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireResult < LlmWireCodec >
 public func deepSeekMessagesDialect ( ) : LlmWireDialect
-public func deepSeekMessagesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireModelProfile
-public func deepSeekResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireCodec
+public func deepSeekMessagesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireResult < LlmWireModelProfile >
+public func deepSeekResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "deepseek" ) : LlmWireResult < LlmWireCodec >
 public func deepSeekResponsesDialect ( ) : LlmWireDialect
-public func deepSeekResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireModelProfile
+public func deepSeekResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireResult < LlmWireModelProfile >
 public func extractRetryAfterMillis ( headers : String , nowEpochMillis : Int64 ) : ? Int64
 public func extractStructuredOutput ( reply : LlmWireReply , request : LlmWireRequest , choiceIndex ! : ? Int64 = None , mode ! : LlmWireToolInputValidationMode = LlmWireToolInputValidationMode . Strict , limits ! : LlmWireSchemaValidationLimits = LlmWireSchemaValidationLimits ( ) , maxTextBytes ! : Int64 = 8 3 8 8 6 0 8 ) : LlmWireResult < LlmWireStructuredOutputResult >
 public func inspectRequestCapabilities ( codec : LlmWireCodec , request : LlmWireRequest , streaming ! : Bool = false ) : LlmWireRequestCapabilityReport
-public func kimiChatCodec ( profile : LlmWireModelProfile , provider ! : String = "kimi" ) : LlmWireCodec
+public func kimiChatCodec ( profile : LlmWireModelProfile , provider ! : String = "kimi" ) : LlmWireResult < LlmWireCodec >
 public func kimiChatDialect ( ) : LlmWireDialect
-public func kimiChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireModelProfile
-public func openAiChatCodec ( profile : LlmWireModelProfile , provider ! : String = "openai" ) : LlmWireCodec
+public func kimiChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireResult < LlmWireModelProfile >
+public func openAiChatCodec ( profile : LlmWireModelProfile , provider ! : String = "openai" ) : LlmWireResult < LlmWireCodec >
 public func openAiChatDialect ( ) : LlmWireDialect
-public func openAiChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireModelProfile
-public func openAiCodexResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "openai-codex" ) : LlmWireCodec
+public func openAiChatModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) ) : LlmWireResult < LlmWireModelProfile >
+public func openAiCodexResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "openai-codex" ) : LlmWireResult < LlmWireCodec >
 public func openAiCodexResponsesDialect ( ) : LlmWireDialect
-public func openAiCodexResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireModelProfile
-public func openAiResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "openai" ) : LlmWireCodec
+public func openAiCodexResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireResult < LlmWireModelProfile >
+public func openAiResponsesCodec ( profile : LlmWireModelProfile , provider ! : String = "openai" ) : LlmWireResult < LlmWireCodec >
 public func openAiResponsesDialect ( ) : LlmWireDialect
-public func openAiResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireModelProfile
+public func openAiResponsesModelProfile ( model : String , capabilities ! : LlmWireCapabilities = LlmWireCapabilities ( ) , endpoint ! : String = "" , endpointProfile ! : ? LlmWireEndpointProfile = None ) : LlmWireResult < LlmWireModelProfile >
 public func parseRetryAfterMillis ( value : String , nowEpochMillis : Int64 ) : ? Int64
 public func parseSseRetryMillis ( value : String ) : ? Int64
 public func readLlmHttpBody ( stream : InputStream , declaredSize : ? Int64 , maxBytes : Int64 ) : LlmWireResult < Array < Byte > >

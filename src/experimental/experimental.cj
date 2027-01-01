@@ -44,7 +44,7 @@ public func customDialectCodec(
     dialect: LlmWireDialect,
     capabilities!: LlmWireCapabilities = LlmWireCapabilities(),
     provider!: String = ""
-): LlmWireCodec {
+): LlmWireResult<LlmWireCodec> {
     experimentalCodec(protocol, dialect, capabilities: capabilities, provider: provider)
 }
 

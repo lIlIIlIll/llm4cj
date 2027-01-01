@@ -36,3 +36,4 @@ __pycache__/
 !/fixtures/expected/*.json
 !/fixtures/custom-tools/
 !/fixtures/custom-tools/*.json
+!/support/axyndra/*.patch

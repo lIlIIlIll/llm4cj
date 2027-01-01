@@ -40,6 +40,18 @@ func headerValue(headers: Array<LlmWireHeader>, name: String): String {
     ""
 }
 
+func testResponseContext(): LlmWireResponseContext {
+    let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
+    return LlmWireResponseContext(codec, LlmWireRequest("test", LlmWireTranscript()))
+}
+
+func expectWireError<T>(code: String, result: LlmWireResult<T>): Unit {
+    match (result) {
+        case LlmWireResult.Err(error) => @Expect(error.code, code)
+        case _ => @Fail("expected Err: " + code)
+    }
+}
+
 func expectLlmError(code: String, body: () -> Unit): Unit {
     try {
         body()
@@ -172,17 +184,17 @@ class Llm4CjV02Tests {
                 case _ => @Fail("incorrect declared length accepted")
             }
         }
-        @Expect(streamRegressionValue(readLlmHttpBody(ByteBuffer(), Some(0), 1)).size, 0)
+        @Expect(testWireValue(readLlmHttpBody(ByteBuffer(), Some(0), 1)).size, 0)
         let unknown = ByteBuffer()
         unknown.write("你".toArray())
-        @Expect(String.fromUtf8(streamRegressionValue(readLlmHttpBody(unknown, None, 3))), "你")
+        @Expect(String.fromUtf8(testWireValue(readLlmHttpBody(unknown, None, 3))), "你")
     }
 
     @TestCase
     func sseBudgetsIncludeUtf8JoinedLinesAndPersistentId() {
         let packet = "id: a\nevent: x\ndata:\ndata: 你\ndata:\n\n"
         let exact = SseDecoder(maxOutputBytesPerPush: 7)
-        let value = streamRegressionValue(exact.push(packet))[0]
+        let value = testWireValue(exact.push(packet))[0]
         @Expect(value.data, "\n你\n")
         @Expect(value.event, "x")
         @Expect(value.id, "a")
@@ -200,8 +212,8 @@ class Llm4CjV02Tests {
             case _ => @Fail("joined line feeds must count towards retained data")
         }
         let split = SseDecoder(maxOutputBytesPerPush: 8)
-        @Expect(streamRegressionValue(split.push("data:x\n\ndata:y\n")).size, 1)
-        @Expect(streamRegressionValue(split.push("\n"))[0].data, "y")
+        @Expect(testWireValue(split.push("data:x\n\ndata:y\n")).size, 1)
+        @Expect(testWireValue(split.push("\n"))[0].data, "y")
     }
 
     @TestCase
@@ -217,7 +229,7 @@ class Llm4CjV02Tests {
         let request = LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello"))])])), maxOutputTokens: Some(1024))
         let expectedIds = ["openai.responses.v1", "openai.chat.v1", "anthropic.messages.v1", "deepseek.responses.v1", "deepseek.chat.v1", "deepseek.messages.v1"]
         for (index in 0..codecs.size) {
-            let payload = codecs[index].encodeRequest(request)
+            let payload = testWireValue(codecs[index].encodeRequest(request))
             @Expect(codecs[index].dialect.compatibilityId, expectedIds[index])
             @Expect(payload.contains("thinking"), false)
             @Expect(payload.contains("reasoning_effort"), false)
@@ -230,82 +242,80 @@ class Llm4CjV02Tests {
     func t002ThinkingUsesCapabilitiesAndDialectShape() {
         let capabilities = allCapabilities()
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: capabilities)
-        let payload = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.High))
+        let payload = testWireValue(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.High)))
         @Expect(payload.contains("\"reasoning\":{\"effort\":\"high\"}"), true)
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: capabilities)
-        let adaptive = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive, reasoningEffort: LlmWireReasoningEffort.High, maxOutputTokens: Some(4096)))
+        let adaptive = testWireValue(messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive, reasoningEffort: LlmWireReasoningEffort.High, maxOutputTokens: Some(4096))))
         @Expect(adaptive.contains("\"thinking\":{\"type\":\"adaptive\"}"), true)
         @Expect(adaptive.contains("\"output_config\":{\"effort\":\"high\"}"), true)
 
         let deepSeek = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: capabilities)
-        @Expect(deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled)).contains("\"type\":\"enabled\""), true)
-        let deepSeekEffort = deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, reasoningEffort: LlmWireReasoningEffort.Low))
+        @Expect(testWireValue(deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled))).contains("\"type\":\"enabled\""), true)
+        let deepSeekEffort = testWireValue(deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, reasoningEffort: LlmWireReasoningEffort.Low)))
         @Expect(deepSeekEffort.contains("\"thinking\":{\"type\":\"enabled\"}"), true)
         @Expect(deepSeekEffort.contains("\"reasoning_effort\":\"low\""), true)
         let deepSeekResponses = LlmWireCodec(LlmWireProtocol.Responses, deepSeekResponsesDialect(), capabilities: capabilities)
-        @Expect(deepSeekResponses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Disabled)).contains("\"reasoning\":{\"effort\":\"none\"}"), true)
-        @Expect(deepSeekResponses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled)).contains("\"reasoning\":{\"effort\":\"high\"}"), true)
+        @Expect(testWireValue(deepSeekResponses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Disabled))).contains("\"reasoning\":{\"effort\":\"none\"}"), true)
+        @Expect(testWireValue(deepSeekResponses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled))).contains("\"reasoning\":{\"effort\":\"high\"}"), true)
         let unknown = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        expectLlmError("llm.reasoning_effort_unsupported", { => let _ = unknown.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)) })
-        expectLlmError("llm.thinking_unsupported", { => let _ = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive)) })
+        expectWireError("llm.reasoning_effort_unsupported", unknown.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)))
+        expectWireError("llm.thinking_unsupported", responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive)))
     }
 
     @TestCase
     func t003NativeReplayRoundTripsOnlyWithinDialectAndUnknownContentFailsClosed() {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let state = codec.decodeResponse("{\"id\":\"m\",\"model\":\"claude\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"},{\"type\":\"redacted_thinking\",\"data\":\"opaque\"}],\"stop_reason\":\"end_turn\"}")
+        let state = testWireValue(codec.decodeResponse("{\"id\":\"m\",\"model\":\"claude\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"},{\"type\":\"redacted_thinking\",\"data\":\"opaque\"}],\"stop_reason\":\"end_turn\"}"))
         let reply = match (state) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(value)) => value; case _ => @Fail("expected success") }
         let blocks = reply.blocks
         @Expect(blocks.size, 2)
         match (blocks[0]) { case LlmWireOutputBlock.NativeReplay(value) => @Expect(value.payload()["signature"].text, "sig"); @Expect(value.displayReasoning, Some("why")); case _ => @Fail("thinking must be native replay") }
         match (blocks[1]) { case LlmWireOutputBlock.NativeReplay(value) => @Expect(value.payload()["data"].text, "opaque"); case _ => @Fail("redacted thinking must be native replay") }
-        let continuation = reply.toContinuationInput()
-        let replay = codec.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(continuation)), maxOutputTokens: Some(1024)))
+        let continuation = testWireValue(reply.toContinuationInput())
+        let replay = testWireValue(codec.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(continuation)), maxOutputTokens: Some(1024))))
         @Expect(replay.contains("\"signature\":\"sig\""), true)
         @Expect(replay.contains("\"data\":\"opaque\""), true)
         let foreignCodec = LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect())
-        expectLlmError("llm.native_replay_dialect_mismatch", { => let _ = foreignCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(continuation)), maxOutputTokens: Some(1024))) })
-        expectLlmError("llm.messages_block_unsupported", { =>
-            let _ = codec.decodeResponse("{\"content\":[{\"type\":\"future_block\",\"x\":1}],\"stop_reason\":\"end_turn\"}")
-        })
+        expectWireError("llm.native_replay_dialect_mismatch", foreignCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(continuation)), maxOutputTokens: Some(1024))))
+        expectWireError("llm.messages_block_unsupported", codec.decodeResponse("{\"content\":[{\"type\":\"future_block\",\"x\":1}],\"stop_reason\":\"end_turn\"}"))
     }
 
     @TestCase
     func t004FixedResponsesMapTerminalStates() {
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        match (responses.decodeResponse("{\"status\":\"queued\"}")) { case LlmWireResponseState.Pending(LlmWirePendingReply.Queued(_)) => (); case _ => @Fail("queued must remain pending") }
-        match (responses.decodeResponse("{\"status\":\"completed\",\"output\":[]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("completed must succeed") }
-        match (responses.decodeResponse("{\"status\":\"incomplete\",\"output\":[],\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.MaxTokens); case _ => @Fail("incomplete must be a choice outcome") }
-        match (responses.decodeResponse("{\"status\":\"cancelled\"}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Cancelled(failure)) => match (failure.kind) { case LlmWireFailureKind.Cancelled => (); case _ => @Fail("wrong failure kind") }; case _ => @Fail("cancelled must remain distinct") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"queued\"}"))) { case LlmWireResponseState.Pending(LlmWirePendingReply.Queued(_)) => (); case _ => @Fail("queued must remain pending") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"completed\",\"output\":[]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("completed must succeed") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"incomplete\",\"output\":[],\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.MaxTokens); case _ => @Fail("incomplete must be a choice outcome") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"cancelled\"}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Cancelled(failure)) => match (failure.kind) { case LlmWireFailureKind.Cancelled => (); case _ => @Fail("wrong failure kind") }; case _ => @Fail("cancelled must remain distinct") }
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        match (chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"cut\"},\"finish_reason\":\"length\"}]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 1); expectIncomplete(reply, LlmWireIncompleteReason.Length); case _ => @Fail("length must be a choice outcome") }
+        match (testWireValue(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"cut\"},\"finish_reason\":\"length\"}]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 1); expectIncomplete(reply, LlmWireIncompleteReason.Length); case _ => @Fail("length must be a choice outcome") }
     }
 
     @TestCase
     func t005KnownFieldErrorsDoNotBecomeDefaults() {
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "p")
-        match (responses.decodeResponse("{\"status\":\"completed\",\"error\":null,\"output\":[]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("null error must not fail") }
-        expectLlmError("llm.field_missing", { => let _ = responses.decodeResponse("{\"status\":\"completed\"}") })
-        expectLlmError("llm.field_type_invalid", { => let _ = responses.decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":\"many\"}}") })
-        expectLlmError("llm.integer_invalid", { => let _ = responses.decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":999999999999999999999}}") })
+        match (testWireValue(responses.decodeResponse("{\"status\":\"completed\",\"error\":null,\"output\":[]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("null error must not fail") }
+        expectWireError("llm.field_missing", responses.decodeResponse("{\"status\":\"completed\"}"))
+        expectWireError("llm.field_type_invalid", responses.decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":\"many\"}}"))
+        expectWireError("llm.integer_invalid", responses.decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":999999999999999999999}}"))
     }
 
     @TestCase
     func t006SuccessfulToolArgumentsMustBeExecutable() {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        let objectState = codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"a\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}]},\"finish_reason\":\"tool_calls\"}]}")
+        let objectState = testWireValue(codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"a\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}]},\"finish_reason\":\"tool_calls\"}]}"))
         match (objectState) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => match (reply.blocks[0]) { case LlmWireOutputBlock.ToolCall(call) => match (call.arguments) { case LlmWireToolArguments.Complete(value) => @Expect(value.stringify(), "{\"x\":1}"); case _ => @Fail("expected complete") }; case _ => @Fail("expected tool") }; case _ => @Fail("expected success") }
-        expectLlmError("llm.tool_arguments_not_executable", { => let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[]\"}}]},\"finish_reason\":\"tool_calls\"}]}" ) })
-        expectLlmError("llm.tool_arguments_not_executable", { => let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\"}}]},\"finish_reason\":\"tool_calls\"}]}" ) })
+        expectWireError("llm.tool_arguments_not_executable", codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[]\"}}]},\"finish_reason\":\"tool_calls\"}]}" ))
+        expectWireError("llm.tool_arguments_not_executable", codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\"}}]},\"finish_reason\":\"tool_calls\"}]}" ))
     }
 
     @TestCase
     func t006bWireErrorsCarryObservedUsage() {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
         try {
-            let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[]\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7}}")
+            let _ = testWireValue(codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[]\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7}}"))
             @Fail("expected llm.tool_arguments_not_executable")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.tool_arguments_not_executable")
@@ -318,7 +328,7 @@ class Llm4CjV02Tests {
         }
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let decoder = messages.newStreamDecoder()
+        let decoder = testWireValue(messages.newStreamDecoder())
                 let _ = decoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":5}}}"))
                 let _ = decoder.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"f\",\"input\":{}}}"))
                 let _ = decoder.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"tasks\\\":[\"}}"))
@@ -338,7 +348,7 @@ class Llm4CjV02Tests {
                 }
 
         let truncated = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let truncatedDecoder = truncated.newStreamDecoder()
+        let truncatedDecoder = testWireValue(truncated.newStreamDecoder())
                 let _ = truncatedDecoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m2\",\"usage\":{\"input_tokens\":3}}}"))
                 let _ = truncatedDecoder.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c2\",\"name\":\"g\",\"input\":{}}}"))
                 let _ = truncatedDecoder.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"tasks\\\":[\"}}"))
@@ -357,7 +367,7 @@ class Llm4CjV02Tests {
     func t006cObservedUsageAttachesToEveryAbandonedAttemptPath() {
         // guardedPush mid-stream failure after usage was reported
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let decoder = messages.newStreamDecoder()
+        let decoder = testWireValue(messages.newStreamDecoder())
         let _ = decoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":9}}}"))
         try {
             let _ = decoder.push(event("not-json"))
@@ -372,7 +382,7 @@ class Llm4CjV02Tests {
         // all-empty usage normalizes to None
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
         try {
-            let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[\"}}]},\"finish_reason\":\"tool_calls\"}]}")
+            let _ = testWireValue(codec.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[\"}}]},\"finish_reason\":\"tool_calls\"}]}"))
             @Fail("expected llm.tool_arguments_not_executable")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.tool_arguments_not_executable")
@@ -390,9 +400,9 @@ class Llm4CjV02Tests {
         }
 
         // stop-reason validation carries the decoded usage
-        expectLlmError("llm.tool_stop_without_call", { => let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}],\"usage\":{\"prompt_tokens\":6,\"completion_tokens\":2}}") })
+        expectWireError("llm.tool_stop_without_call", codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}],\"usage\":{\"prompt_tokens\":6,\"completion_tokens\":2}}"))
         try {
-            let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}],\"usage\":{\"prompt_tokens\":6,\"completion_tokens\":2}}")
+            let _ = testWireValue(codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}],\"usage\":{\"prompt_tokens\":6,\"completion_tokens\":2}}"))
             @Fail("expected llm.tool_stop_without_call")
         } catch (error: LlmWireError) {
             match (error.usage) {
@@ -403,7 +413,7 @@ class Llm4CjV02Tests {
 
         // SSE framing failure after usage keeps the observed totals
         let framing = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let framingDecoder = framing.newStreamDecoder()
+        let framingDecoder = testWireValue(framing.newStreamDecoder())
         let _ = framingDecoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m3\",\"usage\":{\"input_tokens\":4}}}"))
         match (framingDecoder.push([255u8, 10u8, 10u8])) {
             case LlmWireResult.Err(error) =>
@@ -417,7 +427,7 @@ class Llm4CjV02Tests {
         // unsupported terminal reasons keep the decoded usage
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
         try {
-            let _ = responses.decodeResponse("{\"status\":\"future\",\"output\":[],\"usage\":{\"input_tokens\":8,\"output_tokens\":3}}")
+            let _ = testWireValue(responses.decodeResponse("{\"status\":\"future\",\"output\":[],\"usage\":{\"input_tokens\":8,\"output_tokens\":3}}"))
             @Fail("expected llm.responses_status_unsupported")
         } catch (error: LlmWireError) {
             match (error.usage) {
@@ -425,7 +435,7 @@ class Llm4CjV02Tests {
                 case None => @Fail("unsupported status must carry observed usage")
             }
         }
-        let chatStream = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatStream = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         try {
             let _ = chatStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"future\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1}}"))
             let _ = chatStream.push(event("[DONE]"))
@@ -436,7 +446,7 @@ class Llm4CjV02Tests {
                 case None => @Fail("unsupported finish reason must carry observed usage")
             }
         }
-        let messagesStream = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let messagesStream = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = messagesStream.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m4\",\"usage\":{\"input_tokens\":2}}}"))
         let _ = messagesStream.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"future\"},\"usage\":{\"output_tokens\":6}}"))
         try {
@@ -450,10 +460,10 @@ class Llm4CjV02Tests {
         }
 
         // only-side-field usage still counts as observed (streamed chat totals)
-        let totalOnly = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let totalOnly = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = totalOnly.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":99}}"))
         let _ = totalOnly.push(event("[DONE]"))
-        let truncatedTotal = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let truncatedTotal = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = truncatedTotal.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":99}}"))
         match (truncatedTotal.finish()) {
             case LlmWireResult.Err(error) =>
@@ -471,7 +481,7 @@ class Llm4CjV02Tests {
         for (index in 0..byteCases.size) {
             let body = "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"logprobs\":[{\"token\":\"x\",\"logprob\":-1,\"bytes\":[" + byteCases[index] + "]}]}]}]}"
             try {
-                let _ = logprobCodec.decodeResponse(body)
+                let _ = testWireValue(logprobCodec.decodeResponse(body))
                 @Fail("expected " + byteExpected[index])
             } catch (error: LlmWireError) {
                 @Expect(error.code, byteExpected[index])
@@ -480,7 +490,7 @@ class Llm4CjV02Tests {
 
         // non-integer logprob byte fails bounded
         try {
-            let _ = logprobCodec.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"logprobs\":[{\"token\":\"x\",\"logprob\":-1,\"bytes\":[1.5]}]}]}]}")
+            let _ = testWireValue(logprobCodec.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"logprobs\":[{\"token\":\"x\",\"logprob\":-1,\"bytes\":[1.5]}]}]}]}"))
             @Fail("expected llm.integer_invalid")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.integer_invalid")
@@ -493,7 +503,7 @@ class Llm4CjV02Tests {
 
         // fixed Chat choice errors keep the root usage decoded before choices
         try {
-            let _ = codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":5}}],\"usage\":{\"prompt_tokens\":14,\"completion_tokens\":3}}")
+            let _ = testWireValue(codec.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":5}}],\"usage\":{\"prompt_tokens\":14,\"completion_tokens\":3}}"))
             @Fail("malformed choice must fail")
         } catch (error: LlmWireError) {
             match (error.usage) {
@@ -514,7 +524,7 @@ class Llm4CjV02Tests {
         }
 
         // Responses stream terminal usage survives reconciliation failures
-        let responsesStream = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responsesStream = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = responsesStream.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r9\",\"model\":\"m\"}}"))
         try {
             let _ = responsesStream.push(event("{\"type\":\"response.completed\",\"response\":{\"id\":\"r9\",\"model\":\"m\",\"status\":\"incomplete\",\"output\":[],\"usage\":{\"input_tokens\":11,\"output_tokens\":2}}}"))
@@ -560,7 +570,7 @@ class Llm4CjV02Tests {
         @Expect(BaseObservedUsageProbe().observedUsage().isNone(), true)
 
         // poisoned stream: repeated push and cancel stay bounded
-        let poisoned = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let poisoned = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = poisoned.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m5\",\"usage\":{\"input_tokens\":3}}}"))
         try {
             let _ = poisoned.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m5\"}}"))
@@ -578,7 +588,7 @@ class Llm4CjV02Tests {
         }
 
         // finish-time feed errors carry observed usage
-        let finishError = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let finishError = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = finishError.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m6\",\"usage\":{\"input_tokens\":2}}}"))
         expectLlmError("llm.messages_start_duplicate", { => let _ = finishError.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m6\"}}")) })   // poisoned before finish
         match (finishError.finish()) {
@@ -596,13 +606,13 @@ class Llm4CjV02Tests {
     func t007StrictRejectsInvalidToolHistory() {
         let blocks = [LlmWireBlock.ToolResult(toolResultText("future", "result")), LlmWireBlock.Text(LlmWireTextBlock("after"))]
         let strict = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: allCapabilities())
-        expectLlmError("llm.tool_result_unmatched", { => let _ = strict.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, blocks)])), maxOutputTokens: Some(1024))) })
+        expectWireError("llm.tool_result_unmatched", strict.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, blocks)])), maxOutputTokens: Some(1024))))
     }
 
     @TestCase
     func t008ChatStreamKeepsParallelToolIdentity() {
         let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         let first = decoder.push(event("{\"id\":\"r\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c0\",\"type\":\"function\",\"function\":{\"name\":\"a\",\"arguments\":\"{\\\"x\\\":\"}},{\"index\":1,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"b\",\"arguments\":\"{\\\"y\\\":\"}}]}}]}"))
         @Expect(first.events.size, 5)
         match (first.events[0]) { case LlmWireEvent.StreamStarted("r", _) => (); case _ => @Fail("stream start") }
@@ -621,7 +631,7 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t009ResponsesStreamSeparatesItemAndCallIds() {
-        let decoder = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let decoder = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = decoder.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let update = decoder.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"item-1\",\"call_id\":\"call-9\",\"name\":\"lookup\"}}"))
         @Expect(eventToolIdentity(update.events[0]).location.itemId, "item-1")
@@ -633,7 +643,7 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t010MessagesStreamPreservesNativeReplayAndPartialBlocks() {
-        let decoder = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let decoder = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = decoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude\"}}"))
         let _ = decoder.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"why\"}}"))
         let _ = decoder.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig\"}}"))
@@ -646,7 +656,7 @@ class Llm4CjV02Tests {
         match (terminal.terminal) {
             case Some(LlmWireTerminal.Completed(reply)) =>
                 expectIncomplete(reply, LlmWireIncompleteReason.MaxTokens)
-                match (reply.blocks[0]) { case LlmWireOutputBlock.NativeReplay(value) => @Expect(value.snapshot().contains("sig"), true); case _ => @Fail("expected native replay") }
+                match (reply.blocks[0]) { case LlmWireOutputBlock.NativeReplay(value) => @Expect(testWireValue(value.snapshot()).contains("sig"), true); case _ => @Fail("expected native replay") }
                 match (reply.blocks[1]) { case LlmWireOutputBlock.ToolCall(call) => match (call.arguments) { case LlmWireToolArguments.InvalidJson(raw) => @Expect(raw, "{\"x\":"); case _ => @Fail("expected diagnostic arguments") }; case _ => @Fail("expected tool") }
             case _ => @Fail("expected incomplete")
         }
@@ -654,11 +664,11 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t011StreamLifecycleRejectsMissingAndRepeatedTerminal() {
-        let missing = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let missing = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         expectLlmError("llm.stream_terminal_missing", { => let _ = missing.finishTransport() })
         expectLlmError("llm.stream_failed", { => let _ = missing.finishTransport() })
 
-        let complete = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let complete = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = complete.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
         expectLlmError("llm.chat_event_after_choice_finished", { => let _ = complete.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"late\"}}]}")) })
     }
@@ -709,12 +719,12 @@ class Llm4CjV02Tests {
     @TestCase
     func t015ProviderErrorsAreWireFailures() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "openai")
-        match (codec.decodeResponse("{\"error\":{\"type\":\"server_error\",\"code\":\"busy\",\"message\":\"try later\"}}")) {
+        match (testWireValue(codec.decodeResponse("{\"error\":{\"type\":\"server_error\",\"code\":\"busy\",\"message\":\"try later\"}}"))) {
             case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
                 @Expect(failure.provider, "openai"); @Expect(failure.providerErrorType, "server_error"); @Expect(failure.providerErrorCode, "busy"); @Expect(failure.message, "try later")
             case _ => @Fail("provider error must be a failure outcome")
         }
-        let stream = codec.newStreamDecoder()
+        let stream = testWireValue(codec.newStreamDecoder())
         let update = stream.push(event("{\"type\":\"error\",\"error\":{\"type\":\"rate_limit\",\"message\":\"slow\"}}"))
         match (update.events[0]) { case LlmWireEvent.ProviderFailure(failure) => @Expect(failure.message, "slow"); case _ => @Fail("provider failure event") }
         match (update.terminal) { case Some(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.providerErrorType, "rate_limit"); case _ => @Fail("stream error must fail") }
@@ -745,79 +755,79 @@ class Llm4CjV02Tests {
             LlmWireMessage(LlmWireRole.User, [result])
         ]
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities())
-        let responsePayload = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(common)), reasoningEffort: LlmWireReasoningEffort.Max, maxOutputTokens: Some(99), parallelToolCalls: Some(false), serviceTier: LlmWireServiceTier.Priority, promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), promptCacheRoutingKey: Some("key"), toolChoice: LlmWireToolChoice.Auto, structuredOutput: format), streaming: true)
+        let responsePayload = testWireValue(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(common)), reasoningEffort: LlmWireReasoningEffort.Max, maxOutputTokens: Some(99), parallelToolCalls: Some(false), serviceTier: LlmWireServiceTier.Priority, promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), promptCacheRoutingKey: Some("key"), toolChoice: LlmWireToolChoice.Auto, structuredOutput: format), streaming: true))
         for (needle in ["system", "max_output_tokens", "prompt_cache_key", "function_call_output", "data:image/png;base64", "json_schema"]) { @Expect(responsePayload.contains(needle), true) }
 
         let chatMessages = [LlmWireMessage(LlmWireRole.Assistant, [call]), LlmWireMessage(LlmWireRole.User, [result])]
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities())
-        let chatPayload = chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(chatMessages)), thinkingMode: LlmWireThinkingMode.Disabled, maxOutputTokens: Some(9), parallelToolCalls: Some(true), serviceTier: LlmWireServiceTier.Default, toolChoice: LlmWireToolChoice.Required, structuredOutput: format))
+        let chatPayload = testWireValue(chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(chatMessages)), thinkingMode: LlmWireThinkingMode.Disabled, maxOutputTokens: Some(9), parallelToolCalls: Some(true), serviceTier: LlmWireServiceTier.Default, toolChoice: LlmWireToolChoice.Required, structuredOutput: format)))
         for (needle in ["system", "tool_call_id", "tool_calls", "response_format", "reasoning_effort", "required"]) { @Expect(chatPayload.contains(needle), true) }
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: allCapabilities())
-        let messagePayload = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(common)), thinkingMode: LlmWireThinkingMode.Adaptive, reasoningEffort: LlmWireReasoningEffort.XHigh, maxOutputTokens: Some(4096), generationSpeed: LlmWireGenerationSpeed.Fast, toolChoice: LlmWireToolChoice.NoTools, structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(schema)), streaming: true)
+        let messagePayload = testWireValue(messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")], tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(common)), thinkingMode: LlmWireThinkingMode.Adaptive, reasoningEffort: LlmWireReasoningEffort.XHigh, maxOutputTokens: Some(4096), generationSpeed: LlmWireGenerationSpeed.Fast, toolChoice: LlmWireToolChoice.NoTools, structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(schema)), streaming: true))
         for (needle in ["output_config", "xhigh", "tool_use", "tool_result", "base64", "is_error", "input_schema"]) { @Expect(messagePayload.contains(needle), true) }
 
-        expectLlmError("llm.tool_choice_without_tools", { => let _ = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), toolChoice: LlmWireToolChoice.Auto)) })
-        expectLlmError("llm.tool_choice_without_tools", { => let _ = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), toolChoice: LlmWireToolChoice.Required)) })
+        expectWireError("llm.tool_choice_without_tools", messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), toolChoice: LlmWireToolChoice.Auto)))
+        expectWireError("llm.tool_choice_without_tools", messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), toolChoice: LlmWireToolChoice.Required)))
     }
 
     @TestCase
     func t018FixedDecodersCoverBlocksUsageAndTerminalVariants() {
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "openai")
-        let response = responses.decodeResponse("{\"id\":\"r\",\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"},{\"type\":\"refusal\",\"refusal\":\"no\"}]},{\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\",\"arguments\":\"{}\"},{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":6,\"input_tokens_details\":{\"cached_tokens\":2,\"cache_write_tokens\":1},\"output_tokens_details\":{\"reasoning_tokens\":3}}}")
+        let response = testWireValue(responses.decodeResponse("{\"id\":\"r\",\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"},{\"type\":\"refusal\",\"refusal\":\"no\"}]},{\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\",\"arguments\":\"{}\"},{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":6,\"input_tokens_details\":{\"cached_tokens\":2,\"cache_write_tokens\":1},\"output_tokens_details\":{\"reasoning_tokens\":3}}}"))
         match (response) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 4); @Expect(reply.usage.reasoningTokens, Some(3)); case _ => @Fail("expected response success") }
-        expectLlmError("llm.responses_block_unsupported", { => let _ = responses.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"future_item\",\"x\":2}]}" ) })
-        match (responses.decodeResponse("{\"status\":\"in_progress\"}")) { case LlmWireResponseState.Pending(LlmWirePendingReply.InProgress(_)) => (); case _ => @Fail("expected progress") }
-        match (responses.decodeResponse("{\"status\":\"failed\"}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected failed") }
-        expectLlmError("llm.responses_status_unsupported", { => let _ = responses.decodeResponse("{\"status\":\"future\"}") })
+        expectWireError("llm.responses_block_unsupported", responses.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"future_item\",\"x\":2}]}" ))
+        match (testWireValue(responses.decodeResponse("{\"status\":\"in_progress\"}"))) { case LlmWireResponseState.Pending(LlmWirePendingReply.InProgress(_)) => (); case _ => @Fail("expected progress") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"failed\"}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected failed") }
+        expectWireError("llm.responses_status_unsupported", responses.decodeResponse("{\"status\":\"future\"}"))
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect())
-        let chatState = chat.decodeResponse("{\"id\":\"c\",\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"ok\",\"reasoning_content\":\"why\",\"tool_calls\":[{\"id\":\"t\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":5,\"prompt_tokens_details\":{\"cached_tokens\":1},\"completion_tokens_details\":{\"reasoning_tokens\":2}}}")
+        let chatState = testWireValue(chat.decodeResponse("{\"id\":\"c\",\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"ok\",\"reasoning_content\":\"why\",\"tool_calls\":[{\"id\":\"t\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":5,\"prompt_tokens_details\":{\"cached_tokens\":1},\"completion_tokens_details\":{\"reasoning_tokens\":2}}}"))
         match (chatState) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 3); @Expect(reply.usage.cacheReadTokens, Some(1)); expectIncomplete(reply, LlmWireIncompleteReason.ContentFilter); case _ => @Fail("expected filtered") }
-        match (chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"insufficient_system_resource\"}]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected resource failure") }
-        expectLlmError("llm.chat_choices_empty", { => let _ = chat.decodeResponse("{\"choices\":[]}") })
-        expectLlmError("llm.chat_finish_reason_unsupported", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"future\"}]}") })
-        expectLlmError("llm.chat_semantic_unsupported", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"function_call\":{\"name\":\"f\",\"arguments\":\"{}\"}},\"finish_reason\":\"function_call\"}]}" ) })
+        match (testWireValue(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"insufficient_system_resource\"}]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected resource failure") }
+        expectWireError("llm.chat_choices_empty", chat.decodeResponse("{\"choices\":[]}"))
+        expectWireError("llm.chat_finish_reason_unsupported", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"future\"}]}"))
+        expectWireError("llm.chat_semantic_unsupported", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"function_call\":{\"name\":\"f\",\"arguments\":\"{}\"}},\"finish_reason\":\"function_call\"}]}" ))
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let messageState = messages.decodeResponse("{\"id\":\"x\",\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":[]}],\"stop_reason\":\"model_context_window_exceeded\",\"usage\":{\"input_tokens\":4,\"output_tokens\":5,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":1}}")
+        let messageState = testWireValue(messages.decodeResponse("{\"id\":\"x\",\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":[]}],\"stop_reason\":\"model_context_window_exceeded\",\"usage\":{\"input_tokens\":4,\"output_tokens\":5,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":1}}"))
         match (messageState) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 2); @Expect(reply.usage.cacheWriteTokens, Some(1)); expectIncomplete(reply, LlmWireIncompleteReason.ModelContextWindowExceeded); case _ => @Fail("expected context incomplete") }
-        expectLlmError("llm.messages_block_unsupported", { => let _ = messages.decodeResponse("{\"content\":[{\"type\":\"future\",\"x\":1}],\"stop_reason\":\"end_turn\"}" ) })
-        match (messages.decodeResponse("{\"content\":[],\"stop_reason\":\"pause_turn\"}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.PauseTurn); case _ => @Fail("expected pause") }
-        match (messages.decodeResponse("{\"type\":\"error\",\"error\":{\"message\":\"bad\"}}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected message error") }
-        expectLlmError("llm.messages_stop_reason_unsupported", { => let _ = messages.decodeResponse("{\"content\":[],\"stop_reason\":\"future\"}") })
+        expectWireError("llm.messages_block_unsupported", messages.decodeResponse("{\"content\":[{\"type\":\"future\",\"x\":1}],\"stop_reason\":\"end_turn\"}" ))
+        match (testWireValue(messages.decodeResponse("{\"content\":[],\"stop_reason\":\"pause_turn\"}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.PauseTurn); case _ => @Fail("expected pause") }
+        match (testWireValue(messages.decodeResponse("{\"type\":\"error\",\"error\":{\"message\":\"bad\"}}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected message error") }
+        expectWireError("llm.messages_stop_reason_unsupported", messages.decodeResponse("{\"content\":[],\"stop_reason\":\"future\"}"))
     }
 
     @TestCase
     func t019ValidationRejectsEveryUnsupportedRequestClass() {
         let base = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        expectLlmError("llm.model_missing", { => let _ = base.encodeRequest(LlmWireRequest("", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([])))) })
-        expectLlmError("llm.max_output_tokens_invalid", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0))) })
-        expectLlmError("llm.tools_unsupported", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))) })
-        expectLlmError("llm.structured_output_unsupported", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("x", testJson("{}"))))) })
-        expectLlmError("llm.parallel_tools_without_tools", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), parallelToolCalls: Some(true))) })
-        expectLlmError("llm.service_tier_unsupported", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Priority)) })
-        expectLlmError("llm.cache_lifetime_unsupported", { => let _ = base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.TwentyFourHours))) })
+        expectWireError("llm.model_missing", base.encodeRequest(LlmWireRequest("", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([])))))
+        expectWireError("llm.max_output_tokens_invalid", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0))))
+        expectWireError("llm.tools_unsupported", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))))
+        expectWireError("llm.structured_output_unsupported", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("x", testJson("{}"))))))
+        expectWireError("llm.parallel_tools_without_tools", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), parallelToolCalls: Some(true))))
+        expectWireError("llm.service_tier_unsupported", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Priority)))
+        expectWireError("llm.cache_lifetime_unsupported", base.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.TwentyFourHours))))
 
         let capable = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities())
         let duplicate = [LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.Complete(testJson("{}")))), LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.Complete(testJson("{}"))))])]
-        expectLlmError("llm.tool_call_duplicate", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(duplicate)))) })
+        expectWireError("llm.tool_call_duplicate", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(duplicate)))))
         let partial = [LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.Partial("{")))])]
-        expectLlmError("llm.tool_arguments_partial", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(partial)))) })
+        expectWireError("llm.tool_arguments_partial", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(partial)))))
         let opaque = LlmWireOpaqueBlock("future", parseWireJson("{\"type\":\"future\"}"), completion: LlmWireOpaqueCompletion.Partial)
-        expectLlmError("llm.opaque_diagnostic_only", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(opaque)])])))) })
-        expectLlmError("llm.object_expected", { => let _ = LlmWireNativeReplayBlock.restore("[]") })
-        expectLlmError("llm.reasoning_display_only", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Reasoning(LlmWireReasoningBlock("why"))])])))) })
-        expectLlmError("llm.refusal_display_only", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Refusal(LlmWireRefusalBlock("no"))])])))) })
+        expectWireError("llm.opaque_diagnostic_only", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(opaque)])])))))
+        expectWireError("llm.object_expected", LlmWireNativeReplayBlock.restore("[]"))
+        expectWireError("llm.reasoning_display_only", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Reasoning(LlmWireReasoningBlock("why"))])])))))
+        expectWireError("llm.refusal_display_only", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Refusal(LlmWireRefusalBlock("no"))])])))))
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities())
-        @Expect(chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "x"))])])))).contains("image_url"), true)
-        expectLlmError("llm.opaque_diagnostic_only", { => let _ = chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Opaque(LlmWireOpaqueBlock("x", parseWireJson("{\"type\":\"x\"}")))])])))) })
+        @Expect(testWireValue(chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "x"))])]))))).contains("image_url"), true)
+        expectWireError("llm.opaque_diagnostic_only", chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Opaque(LlmWireOpaqueBlock("x", parseWireJson("{\"type\":\"x\"}")))])])))))
     }
 
     @TestCase
     func t020StreamDecodersCoverDeltasErrorsAndTerminalKinds() {
-        let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responses = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         match (responses.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"model\":\"m\"}}" )).events[0]) { case LlmWireEvent.StreamStarted("r", "m") => (); case _ => @Fail("response stream start") }
         @Expect(responses.push(event("{\"type\":\"response.in_progress\",\"response\":{\"id\":\"r\",\"model\":\"m\"}}" )).events.size, 0)
         let _ = responses.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
@@ -830,28 +840,28 @@ class Llm4CjV02Tests {
         let _ = responses.push(event("{\"type\":\"response.reasoning_summary_part.added\",\"item_id\":\"r1\",\"output_index\":1,\"summary_index\":0,\"part\":{\"type\":\"summary_text\",\"text\":\"\"}}"))
         @Expect(eventText(responses.push(event("{\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"b\",\"output_index\":1,\"summary_index\":0,\"item_id\":\"r1\"}")).events[0]), "b")
         expectLlmError("llm.responses_stream_event_unsupported", { => let _ = responses.push(event("{\"type\":\"future\"}")) })
-        let incompleteResponses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let incompleteResponses = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         match (incompleteResponses.push(event("{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"output\":[]}}" )).terminal) { case Some(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.Other("incomplete")); case _ => @Fail("expected incomplete choice") }
 
-        let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect()).newStreamDecoder()
+        let chat = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect()).newStreamDecoder())
         let update = chat.push(event("{\"id\":\"c\",\"model\":\"m\",\"usage\":{\"prompt_tokens\":1},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\",\"reasoning_content\":\"b\"}}]}"))
         @Expect(update.events.size, 4)
         let _ = chat.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"content_filter\"}]}"))
         match (chat.push(event("[DONE]")).terminal) { case Some(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.ContentFilter); case _ => @Fail("expected filtered") }
-        let chatError = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatError = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         match (chatError.push(event("{\"error\":{\"type\":\"busy\"}}" )).terminal) { case Some(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected chat failure") }
-        let chatResource = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatResource = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = chatResource.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"insufficient_system_resource\"}]}"))
         match (chatResource.push(event("[DONE]")).terminal) { case Some(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected resource failure") }
 
-        let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let messages = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = messages.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"x\",\"usage\":{\"input_tokens\":1}}}"))
         let _ = messages.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"a\"}}"))
         @Expect(eventText(messages.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"b\"}}" )).events[0]), "b")
         let _ = messages.push(event("{\"type\":\"content_block_stop\",\"index\":0}"))
         let _ = messages.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"))
         match (messages.push(event("{\"type\":\"message_stop\"}" )).terminal) { case Some(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 1); case _ => @Fail("expected messages success") }
-        let messageError = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let messageError = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         match (messageError.push(event("{\"type\":\"error\",\"error\":{\"message\":\"bad\"}}" )).terminal) { case Some(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("expected messages failure") }
     }
 
@@ -944,27 +954,27 @@ class Llm4CjV02Tests {
         ]
         for (index in 0..deepSeekCodecs.size) {
             for (mode in modes) {
-                let payload = deepSeekCodecs[index].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, maxOutputTokens: Some(2048)))
+                let payload = testWireValue(deepSeekCodecs[index].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, maxOutputTokens: Some(2048))))
                 @Expect(payload.contains(if (index == 0) { "reasoning" } else { "thinking" }), true)
                 if (index == 0) { @Expect(payload.contains("\"thinking\""), false) }
             }
         }
         for (index in 0..deepSeekCodecs.size) {
             let mode = if (index == 0) { LlmWireThinkingMode.ProviderDefault } else { LlmWireThinkingMode.Enabled }
-            let payload = deepSeekCodecs[index].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, reasoningEffort: LlmWireReasoningEffort.Low, maxOutputTokens: Some(2048)))
+            let payload = testWireValue(deepSeekCodecs[index].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, reasoningEffort: LlmWireReasoningEffort.Low, maxOutputTokens: Some(2048))))
             @Expect(payload.contains("low"), true)
         }
-        @Expect(deepSeekCodecs[0].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Minimal, maxOutputTokens: Some(2048))).contains("minimal"), true)
+        @Expect(testWireValue(deepSeekCodecs[0].encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Minimal, maxOutputTokens: Some(2048)))).contains("minimal"), true)
         let openAiChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: capabilities)
-        @Expect(openAiChat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled)).contains("medium"), true)
-        @Expect(openAiChat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)).contains("low"), true)
+        @Expect(testWireValue(openAiChat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled))).contains("medium"), true)
+        @Expect(testWireValue(openAiChat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low))).contains("low"), true)
         let anthropic = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: capabilities)
         for (mode in [LlmWireThinkingMode.Disabled, LlmWireThinkingMode.Budget(1024), LlmWireThinkingMode.Adaptive]) {
-            @Expect(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, maxOutputTokens: Some(2048))).contains("thinking"), true)
+            @Expect(testWireValue(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: mode, maxOutputTokens: Some(2048)))).contains("thinking"), true)
         }
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: capabilities)
         for (level in [LlmWireReasoningEffort.Minimal, LlmWireReasoningEffort.Low, LlmWireReasoningEffort.Medium, LlmWireReasoningEffort.High, LlmWireReasoningEffort.XHigh, LlmWireReasoningEffort.Max]) {
-            @Expect(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: level)).contains("reasoning"), true)
+            @Expect(testWireValue(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: level))).contains("reasoning"), true)
         }
     }
 
@@ -1014,13 +1024,13 @@ class Llm4CjV02Tests {
             (LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect(), capabilities: capabilities), LlmWireThinkingMode.Adaptive)
         ]
         for ((codec, control) in pairs) {
-            expectLlmError("llm.thinking_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: control, maxOutputTokens: Some(2048))) })
+            expectWireError("llm.thinking_unsupported", codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: control, maxOutputTokens: Some(2048))))
         }
         let noLevels = LlmWireCapabilities()
         let levelCodec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: noLevels)
-        expectLlmError("llm.reasoning_effort_unsupported", { => let _ = levelCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.High)) })
+        expectWireError("llm.reasoning_effort_unsupported", levelCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.High)))
         let budgetCodec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: capabilities)
-        expectLlmError("llm.thinking_budget_invalid", { => let _ = budgetCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(0), maxOutputTokens: Some(2048))) })
+        expectWireError("llm.thinking_budget_invalid", budgetCodec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(0), maxOutputTokens: Some(2048))))
         expectLlmError("llm.dialect_protocol_mismatch", { => let _ = LlmWireCodec(LlmWireProtocol.Messages, openAiResponsesDialect()) })
     }
 
@@ -1060,70 +1070,70 @@ class Llm4CjV02Tests {
         expectLlmError("llm.tool_arguments_shape_invalid", { => let _ = toolArgumentsObject(badShape) })
         expectLlmError("llm.tool_arguments_shape_invalid", { => let _ = toolArgumentsObject(LlmWireToolArguments.Complete(testJson("[]"))) })
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities())
-        let minimal = codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", schema)]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), toolChoice: LlmWireToolChoice.NoTools, structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("x", schema))))
+        let minimal = testWireValue(codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", schema)]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), toolChoice: LlmWireToolChoice.NoTools, structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("x", schema)))))
         @Expect(minimal.contains("prompt_cache_key"), false)
         @Expect(minimal.contains("description"), true)
         @Expect(minimal.contains("\"tool_choice\":\"none\""), true)
         let autoImage = LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "u", detail: LlmWireImageDetail.Auto))
-        @Expect(codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [autoImage])])))).contains("\"detail\":\"auto\""), true)
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [autoImage])]))))).contains("\"detail\":\"auto\""), true)
     }
 
     @TestCase
     func t028StreamStateMachinesRejectMalformedOrderingAndMaterializeEdges() {
-        let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responses = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         @Expect(responses.push(event("")).events.size, 0)
         expectLlmError("llm.responses_terminal_invalid", { => let _ = responses.push(event("{\"type\":\"response.completed\",\"response\":{\"status\":\"queued\"}}")) })
-        let responseError = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responseError = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         match (responseError.push(event("{\"type\":\"error\",\"message\":\"bad\"}")).terminal) { case Some(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("root error") }
-        let responseDone = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responseDone = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = responseDone.push(event("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}"))
         @Expect(responseDone.push(event("[DONE]")).events.size, 0)
 
-        let chatEmpty = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatEmpty = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         @Expect(chatEmpty.push(event("")).events.size, 0)
         expectLlmError("llm.field_missing", { => let _ = chatEmpty.push(event("{}")) })
-        let chatCall = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatCall = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         expectLlmError("llm.field_missing", { => let _ = chatCall.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{}}]}}]}")) })
-        let chatNoFunction = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatNoFunction = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         match (chatNoFunction.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0}]}}]}")).events[0]) {
             case LlmWireEvent.StreamStarted(_, _) => ()
             case _ => @Fail("expected stream start")
         }
-        let legacyFunction = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let legacyFunction = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         expectLlmError("llm.chat_semantic_unsupported", { => let _ = legacyFunction.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"function_call\":{\"name\":\"f\",\"arguments\":\"{}\"}}}]}")) })
-        let chatPartial = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatPartial = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = chatPartial.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\"}}]}}]}"))
         let _ = chatPartial.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"))
         let _ = chatPartial.push(event("[DONE]"))
         match (chatPartial.finishTransport()) { case LlmWireTerminal.Completed(reply) => expectIncomplete(reply, LlmWireIncompleteReason.Length); match (reply.blocks[0]) { case LlmWireOutputBlock.ToolCall(call) => match (call.arguments) { case LlmWireToolArguments.InvalidJson(raw) => @Expect(raw, "{"); case _ => @Fail("invalid arguments") }; case _ => @Fail("tool call") }; case _ => @Fail("length") }
-        let unsupportedChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let unsupportedChat = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         expectLlmError("llm.chat_finish_reason_unsupported", { => let _ = unsupportedChat.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"future\"}]}")) })
 
-        let emptyMessages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let emptyMessages = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         @Expect(emptyMessages.push(event("")).events.size, 0)
         @Expect(emptyMessages.push(event("[DONE]")).events.size, 0)
-        let duplicate = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let duplicate = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let startText = "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"x\"}}"
         beginMessages(duplicate)
         let _ = duplicate.push(event(startText))
         expectLlmError("llm.messages_block_duplicate", { => let _ = duplicate.push(event(startText)) })
-        let unknown = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let unknown = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         beginMessages(unknown)
         try { let _ = unknown.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"future\"}}")); @Fail("unknown native") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.messages_stream_block_unsupported"); @Expect(error.diagnosticJson.getOrThrow().contains("raw_fragment"), true) }
-        let noStart = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let noStart = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         expectLlmError("llm.messages_block_out_of_phase", { => let _ = noStart.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}")) })
         expectLlmError("llm.stream_failed", { => let _ = noStart.push(event("{\"type\":\"content_block_stop\",\"index\":0}")) })
-        let stopped = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let stopped = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         beginMessages(stopped)
         let _ = stopped.push(event(startText)); let _ = stopped.push(event("{\"type\":\"content_block_stop\",\"index\":0}"))
         expectLlmError("llm.messages_delta_after_stop", { => let _ = stopped.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}")) })
         expectLlmError("llm.stream_failed", { => let _ = stopped.push(event("{\"type\":\"content_block_stop\",\"index\":0}")) })
-        let incompleteBlock = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let incompleteBlock = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         beginMessages(incompleteBlock)
         let _ = incompleteBlock.push(event(startText))
         expectLlmError("llm.messages_content_block_incomplete", { => let _ = incompleteBlock.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}")) })
-        let redacted = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let redacted = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         beginMessages(redacted)
         let _ = redacted.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"x\"}}"))
         let _ = redacted.push(event("{\"type\":\"content_block_stop\",\"index\":0}"))
@@ -1134,21 +1144,21 @@ class Llm4CjV02Tests {
     @TestCase
     func t029FixedDecodersRejectMissingContainersAndCoverFailureFallbacks() {
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        match (responses.decodeResponse("{\"status\":\"failed\",\"error\":{\"message\":\"bad\"}}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.message, "bad"); case _ => @Fail("failed response") }
-        expectLlmError("llm.field_missing", { => let _ = responses.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"message\"}]}" ) })
-        match (responses.decodeResponse("{\"status\":\"incomplete\",\"output\":[],\"incomplete_details\":{}}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.Other("incomplete")); case _ => @Fail("fallback reason") }
+        match (testWireValue(responses.decodeResponse("{\"status\":\"failed\",\"error\":{\"message\":\"bad\"}}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.message, "bad"); case _ => @Fail("failed response") }
+        expectWireError("llm.field_missing", responses.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"message\"}]}" ))
+        match (testWireValue(responses.decodeResponse("{\"status\":\"incomplete\",\"output\":[],\"incomplete_details\":{}}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => expectIncomplete(reply, LlmWireIncompleteReason.Other("incomplete")); case _ => @Fail("fallback reason") }
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        match (chat.decodeResponse("{\"error\":{\"message\":\"bad\"}}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("chat error") }
-        expectLlmError("llm.field_missing", { => let _ = chat.decodeResponse("{}") })
-        expectLlmError("llm.field_missing", { => let _ = chat.decodeResponse("{\"choices\":[{}]}") })
-        expectLlmError("llm.field_missing", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\"}]},\"finish_reason\":\"tool_calls\"}]}" ) })
-        expectLlmError("llm.chat_legacy_function_call_unsupported", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"\",\"reasoning_content\":\"\"},\"finish_reason\":\"function_call\"}]}" ) })
+        match (testWireValue(chat.decodeResponse("{\"error\":{\"message\":\"bad\"}}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("chat error") }
+        expectWireError("llm.field_missing", chat.decodeResponse("{}"))
+        expectWireError("llm.field_missing", chat.decodeResponse("{\"choices\":[{}]}"))
+        expectWireError("llm.field_missing", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\"}]},\"finish_reason\":\"tool_calls\"}]}" ))
+        expectWireError("llm.chat_legacy_function_call_unsupported", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"content\":\"\",\"reasoning_content\":\"\"},\"finish_reason\":\"function_call\"}]}" ))
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        expectLlmError("llm.field_missing", { => let _ = messages.decodeResponse("{\"stop_reason\":\"end_turn\"}") })
-        match (messages.decodeResponse("{\"type\":\"error\",\"message\":\"root bad\"}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.message, "root bad"); case _ => @Fail("root message error") }
-        let completeTool = messages.decodeResponse("{\"content\":[{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":{\"x\":1}}],\"stop_reason\":\"tool_use\"}")
+        expectWireError("llm.field_missing", messages.decodeResponse("{\"stop_reason\":\"end_turn\"}"))
+        match (testWireValue(messages.decodeResponse("{\"type\":\"error\",\"message\":\"root bad\"}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) => @Expect(failure.message, "root bad"); case _ => @Fail("root message error") }
+        let completeTool = testWireValue(messages.decodeResponse("{\"content\":[{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":{\"x\":1}}],\"stop_reason\":\"tool_use\"}"))
         match (completeTool) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => match (reply.blocks[0]) { case LlmWireOutputBlock.ToolCall(call) => match (call.arguments) { case LlmWireToolArguments.Complete(_) => (); case _ => @Fail("complete") }; case _ => @Fail("tool") }; case _ => @Fail("messages") }
     }
 
@@ -1162,30 +1172,30 @@ class Llm4CjV02Tests {
 
         let completeOpaque = LlmWireOpaqueBlock("future", parseWireJson("{\"type\":\"future\"}"))
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        expectLlmError("llm.opaque_diagnostic_only", { => let _ = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(completeOpaque)])])))) })
+        expectWireError("llm.opaque_diagnostic_only", responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(completeOpaque)])])))))
         let messageOpaque = LlmWireOpaqueBlock("future", parseWireJson("{\"type\":\"future\"}"))
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        expectLlmError("llm.opaque_diagnostic_only", { => let _ = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(messageOpaque)])])), maxOutputTokens: 1024)) })
+        expectWireError("llm.opaque_diagnostic_only", messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Opaque(messageOpaque)])])), maxOutputTokens: 1024)))
 
         let emptyId = [LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(LlmWireToolCallBlock("", "f", LlmWireToolArguments.Complete(testJson("{}"))))])]
         let capable = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities())
-        expectLlmError("llm.tool_call_duplicate", { => let _ = capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(emptyId)))) })
+        expectWireError("llm.tool_call_duplicate", capable.encodeRequest(LlmWireRequest("m", LlmWireTranscript(toolsTranscript([LlmWireTool("f", "", testJson("{}"))]).initialContext, items: messageItems(emptyId)))))
 
         let chatStop = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        match (chatStop.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"}]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("stop") }
-        let chatNoFragment = chatStop.newStreamDecoder()
+        match (testWireValue(chatStop.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"}]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(_)) => (); case _ => @Fail("stop") }
+        let chatNoFragment = testWireValue(chatStop.newStreamDecoder())
         match (chatNoFragment.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\"}}]}}]}" )).events[0]) {
             case LlmWireEvent.StreamStarted(_, _) => ()
             case _ => @Fail("expected stream start")
         }
 
-        let messagesError = messages.newStreamDecoder()
+        let messagesError = testWireValue(messages.newStreamDecoder())
         match (messagesError.push(event("{\"type\":\"error\",\"message\":\"bad\"}")).terminal) { case Some(LlmWireTerminal.ProviderFailed(_)) => (); case _ => @Fail("messages root error") }
-        let messagesDone = messages.newStreamDecoder()
+        let messagesDone = testWireValue(messages.newStreamDecoder())
         beginMessages(messagesDone)
         let _ = messagesDone.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}")); let _ = messagesDone.push(event("{\"type\":\"message_stop\"}"))
         @Expect(messagesDone.push(event("[DONE]")).events.size, 0)
-        let completeToolStream = messages.newStreamDecoder()
+        let completeToolStream = testWireValue(messages.newStreamDecoder())
         beginMessages(completeToolStream)
         let _ = completeToolStream.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":{}}}"))
         let _ = completeToolStream.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}")); let _ = completeToolStream.push(event("{\"type\":\"content_block_stop\",\"index\":0}")); let _ = completeToolStream.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}"))
@@ -1211,44 +1221,44 @@ class Llm4CjV02Tests {
             (LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect()), "{\"model\":\"fixture-model\",\"max_tokens\":256,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"),
             (LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect()), "{\"model\":\"fixture-model\",\"max_tokens\":256,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}]}")
         ]
-        for ((codec, expected) in cases) { @Expect(codec.encodeRequest(request).bodyText(), expected) }
+        for ((codec, expected) in cases) { @Expect(testWireValue(codec.encodeRequest(request)).bodyText(), expected) }
     }
 
     @TestCase
     func t032RemediationContractsStayFailClosed() {
         let capabilities = allCapabilities()
         let anthropic = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: capabilities)
-        let plan = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(2048), generationSpeed: LlmWireGenerationSpeed.Fast))
+        let plan = testWireValue(anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(2048), generationSpeed: LlmWireGenerationSpeed.Fast)))
         @Expect(plan.requiredHeadersForTest().size, 1)
         @Expect(plan.featureRequirementsForTest().size, 1)
         plan.validateForSend(Some(SatisfiedRequirementResolver()))
         expectLlmError("llm.feature_requirement_unresolved", { => plan.validateForSend(Some(UnknownRequirementResolver())) })
         let merged = plan.mergeHeadersForTest([LlmWireHeader("Anthropic-Beta", "other-feature")])
         @Expect(merged[0].value, "fast-mode-2026-02-01,other-feature")
-        expectLlmError("llm.required_header_conflict", { => let _ = LlmWirePreparedRequest("{}", requiredHeaders: [LlmWireHeader("x-mode", "required")]).mergeHeadersForTest([LlmWireHeader("X-Mode", "different")]) })
+        expectLlmError("llm.required_header_conflict", { => let _ = LlmWirePreparedRequest("{}", responseContext: testResponseContext(), requiredHeaders: [LlmWireHeader("x-mode", "required")]).mergeHeadersForTest([LlmWireHeader("X-Mode", "different")]) })
 
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let grouped = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("a")), LlmWireBlock.Text(LlmWireTextBlock("b"))])])))).bodyText()
+        let grouped = testWireValue(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("a")), LlmWireBlock.Text(LlmWireTextBlock("b"))])]))))).bodyText()
         @Expect(grouped, "{\"model\":\"m\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"a\"},{\"type\":\"input_text\",\"text\":\"b\"}]}]}")
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        match (chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"refusal\":\"no\"},\"finish_reason\":\"stop\"}]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => match (reply.blocks[0]) { case LlmWireOutputBlock.Refusal(value) => @Expect(value.text, "no"); case _ => @Fail("fixed refusal") }; case _ => @Fail("fixed chat") }
-        let multi = succeededReply(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"},{\"index\":1,\"message\":{},\"finish_reason\":\"stop\"}]}"))
+        match (testWireValue(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"refusal\":\"no\"},\"finish_reason\":\"stop\"}]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => match (reply.blocks[0]) { case LlmWireOutputBlock.Refusal(value) => @Expect(value.text, "no"); case _ => @Fail("fixed refusal") }; case _ => @Fail("fixed chat") }
+        let multi = succeededReply(testWireValue(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"},{\"index\":1,\"message\":{},\"finish_reason\":\"stop\"}]}")))
         @Expect(multi.choices.size, 2)
-        expectLlmError("llm.chat_choice_index_invalid", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":1,\"message\":{},\"finish_reason\":\"stop\"}]}" ) })
-        let refusal = chat.newStreamDecoder()
+        expectWireError("llm.chat_choice_index_invalid", chat.decodeResponse("{\"choices\":[{\"index\":1,\"message\":{},\"finish_reason\":\"stop\"}]}" ))
+        let refusal = testWireValue(chat.newStreamDecoder())
         let refusalDelta = refusal.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"refusal\":\"no\"}}]}" ))
         match (refusalDelta.events[1]) { case LlmWireEvent.RefusalDelta("no", _) => (); case _ => @Fail("refusal delta") }
         let _ = refusal.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
         match (refusal.push(event("[DONE]")).terminal) { case Some(LlmWireTerminal.Completed(reply)) => match (reply.blocks[0]) { case LlmWireOutputBlock.Refusal(value) => @Expect(value.text, "no"); case _ => @Fail("stream refusal") }; case _ => @Fail("stream chat") }
 
-        let badMessages = anthropic.newStreamDecoder()
+        let badMessages = testWireValue(anthropic.newStreamDecoder())
         beginMessages(badMessages)
         let _ = badMessages.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"))
         expectLlmError("llm.messages_delta_type_mismatch", { => let _ = badMessages.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\"}}")) })
         expectLlmError("llm.stream_failed", { => let _ = badMessages.push(event("{\"type\":\"content_block_stop\",\"index\":0}")) })
 
-        let responseStream = responses.newStreamDecoder()
+        let responseStream = testWireValue(responses.newStreamDecoder())
         let _ = responseStream.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = responseStream.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"item\",\"call_id\":\"call\",\"name\":\"f\"}}"))
         let _ = responseStream.push(event("{\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"item_id\":\"item\",\"delta\":\"{}\"}"))
@@ -1256,16 +1266,16 @@ class Llm4CjV02Tests {
         match (done.events[0]) { case LlmWireEvent.ContentBlockCompleted(LlmWireStreamBlockKind.ToolCall, _) => (); case _ => @Fail("tool completion") }
 
         let native = nativeReplayFromPayload(LlmWireProtocol.Messages, "anthropic.messages.v1", "thinking", parseWireJson("{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}"), modelConstraint: Some("claude"))
-        let restored = LlmWireNativeReplayBlock.restore(native.snapshot())
+        let restored = testWireValue(LlmWireNativeReplayBlock.restore(testWireValue(native.snapshot())))
         @Expect(restored.dialectId, "anthropic.messages.v1")
         @Expect(restored.payload()["signature"].text, "sig")
-        expectLlmError("llm.native_replay_incomplete", { => let _ = LlmWireNativeReplayBlock.restore(native.snapshot().replace("\"complete\":true", "\"complete\":false")) })
-        expectLlmError("llm.native_replay_incomplete", { => let _ = LlmWireNativeReplayBlock.restore(native.snapshot().replace("\"complete\":true", "\"complete\":\"yes\"")) })
-        expectLlmError("llm.native_replay_model_mismatch", { => let _ = anthropic.encodeRequest(LlmWireRequest("other", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.NativeReplay(restored)])])), maxOutputTokens: Some(2048))) })
+        expectWireError("llm.native_replay_incomplete", LlmWireNativeReplayBlock.restore(testWireValue(native.snapshot()).replace("\"complete\":true", "\"complete\":false")))
+        expectWireError("llm.native_replay_incomplete", LlmWireNativeReplayBlock.restore(testWireValue(native.snapshot()).replace("\"complete\":true", "\"complete\":\"yes\"")))
+        expectWireError("llm.native_replay_model_mismatch", anthropic.encodeRequest(LlmWireRequest("other", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.NativeReplay(restored)])])), maxOutputTokens: Some(2048))))
 
         let tool = LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.Complete(testJson("{}"))))
-        expectLlmError("llm.tool_call_role_invalid", { => let _ = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: capabilities).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [tool])])))) })
-        match (chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"}]}")) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.usage.inputTokens, None); case _ => @Fail("optional usage") }
+        expectWireError("llm.tool_call_role_invalid", LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: capabilities).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [tool])])))))
+        match (testWireValue(chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"stop\"}]}"))) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => @Expect(reply.usage.inputTokens, None); case _ => @Fail("optional usage") }
     }
 
     @TestCase
@@ -1273,24 +1283,24 @@ class Llm4CjV02Tests {
         let capabilities = allCapabilities()
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: capabilities)
         let schema = LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("answer", testJson("{\"type\":\"object\"}")))
-        let encodedSchema = chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: schema)).bodyText()
+        let encodedSchema = testWireValue(chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: schema))).bodyText()
         @Expect(encodedSchema.contains("\"json_schema\":{\"name\":\"answer\""), true)
         @Expect(encodedSchema.contains("\"json_schema\":{\"type\":\"json_schema\""), false)
 
         let deepSeek = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: capabilities)
-        let state = deepSeek.decodeResponse("{\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"answer\",\"reasoning_content\":\"reason\",\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}")
+        let state = testWireValue(deepSeek.decodeResponse("{\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"answer\",\"reasoning_content\":\"reason\",\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"))
         let reply = match (state) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(value)) => value; case _ => @Fail("DeepSeek reply") }
         match (reply.blocks[1]) { case LlmWireOutputBlock.NativeReplay(value) => @Expect(value.nativeType, "reasoning_content"); case _ => @Fail("reasoning must be native replay") }
         let continuation = ArrayList<LlmWireMessage>()
-        for (message in reply.toContinuationInput()) { continuation.add(message) }
+        for (message in testWireValue(reply.toContinuationInput())) { continuation.add(message) }
         continuation.add(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("c", "ok"))]))
-        let replay = deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(continuation.toArray())))).bodyText()
+        let replay = testWireValue(deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(continuation.toArray()))))).bodyText()
         @Expect(replay.contains("\"reasoning_content\":\"reason\""), true)
 
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let decoded = responses.decodeResponse("{\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}]},{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\"}]}]}")
+        let decoded = testWireValue(responses.decodeResponse("{\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}]},{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\"}]}]}"))
         let responseReply = match (decoded) { case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(value)) => value; case _ => @Fail("Responses reply") }
-        let ordered = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(responseReply.toContinuationInput())))).bodyText()
+        let ordered = testWireValue(responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(testWireValue(responseReply.toContinuationInput())))))).bodyText()
         let reasoningAt = match (ordered.indexOf("\"type\":\"reasoning\"")) { case Some(value) => value; case None => @Fail("missing reasoning") }
         let messageAt = match (ordered.indexOf("\"role\":\"assistant\"")) { case Some(value) => value; case None => @Fail("missing message") }
         @Expect(reasoningAt < messageAt, true)
@@ -1298,38 +1308,38 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t034LimitsPhasesAndPublicInvariantsFailClosed() {
-        let limited = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder(
+        let limited = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder(
             limits: LlmWireStreamLimits(maxTotalSemanticBytes: 3, maxTextBytes: 3)
-        )
+        ))
         expectLlmError("llm.stream_semantic_too_large", { => let _ = limited.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"four\"}}]}")) })
         expectLlmError("llm.stream_failed", { => let _ = limited.push(event("{\"choices\":[]}")) })
         match (SseDecoder(maxOutputBytesPerPush: 1).push("data: xx\n\n")) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.sse_output_bytes_too_large"); case _ => @Fail("SSE output byte limit") }
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: allCapabilities())
-        let phase = messages.newStreamDecoder(); beginMessages(phase)
+        let phase = testWireValue(messages.newStreamDecoder()); beginMessages(phase)
         expectLlmError("llm.messages_start_duplicate", { => beginMessages(phase) })
-        let lateBlock = messages.newStreamDecoder(); beginMessages(lateBlock)
+        let lateBlock = testWireValue(messages.newStreamDecoder()); beginMessages(lateBlock)
         let _ = lateBlock.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"))
         expectLlmError("llm.messages_block_out_of_phase", { => let _ = lateBlock.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"x\"}}")) })
 
         expectLlmError("llm.header_invalid", { => let _ = LlmWireHeader("bad:name", "x") })
-        expectLlmError("llm.tool_name_invalid", { => let _ = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("bad name", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))) })
-        expectLlmError("llm.tool_schema_invalid", { => let _ = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("[]"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))) })
-        expectLlmError("llm.image_url_invalid", { => let _ = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, ""))])])))) })
-        expectLlmError("llm.usage_negative", { => let _ = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":-1}}") })
+        expectWireError("llm.tool_name_invalid", LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("bad name", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))))
+        expectWireError("llm.tool_schema_invalid", LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("f", "", testJson("[]"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))))
+        expectWireError("llm.image_url_invalid", LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, ""))])])))))
+        expectWireError("llm.usage_negative", LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).decodeResponse("{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":-1}}"))
 
         let invalidReply = LlmWireReply(blocks: [LlmWireOutputBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.InvalidJson("{")))])
-        expectLlmError("llm.tool_arguments_not_executable", { => let _ = invalidReply.toContinuationInput() })
+        expectWireError("llm.tool_arguments_not_executable", invalidReply.toContinuationInput())
         let named = LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("answer", testJson("{}")))
-        expectLlmError("llm.structured_output_metadata_unsupported", { => let _ = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), structuredOutput: named)) })
-        @Expect(messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(testJson("{}")))).contains("output_config"), true)
+        expectWireError("llm.structured_output_metadata_unsupported", messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), structuredOutput: named)))
+        @Expect(testWireValue(messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(1024), structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(testJson("{}"))))).contains("output_config"), true)
 
         try {
             let _ = LlmWireDialectContract("bad", LlmWireProtocol.Responses, LlmWireRequestStyle.DeepSeekChat, LlmWireOutputTokenField.MaxTokens)
             @Fail("invalid contract")
         } catch (_: IllegalArgumentException) { () }
 
-        let responseStream = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let responseStream = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = responseStream.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = responseStream.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
         let _ = responseStream.push(event("{\"type\":\"response.content_part.added\",\"item_id\":\"i\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"refusal\",\"refusal\":\"\"}}"))
@@ -1343,14 +1353,10 @@ class Llm4CjV02Tests {
         let tool = LlmWireTool("f", "", testJson("{}"))
         let call = LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "f", LlmWireToolArguments.Complete(testJson("{}"))))
         let assistant = LlmWireMessage(LlmWireRole.Assistant, [call])
-        expectLlmError("llm.tool_conversation_out_of_phase", { =>
-            let _ = codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([assistant, LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("continue"))])]))))
-        })
+        expectWireError("llm.tool_conversation_out_of_phase", codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([assistant, LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("continue"))])])))))
 
         let secondCall = LlmWireBlock.ToolCall(LlmWireToolCallBlock("d", "f", LlmWireToolArguments.Complete(testJson("{}"))))
-        expectLlmError("llm.tool_results_incomplete", { =>
-            let _ = codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [call, secondCall]), LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("c", "ok"))])]))))
-        })
+        expectWireError("llm.tool_results_incomplete", codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [call, secondCall]), LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("c", "ok"))])])))))
     }
 
     @TestCase
@@ -1359,7 +1365,7 @@ class Llm4CjV02Tests {
             "test.chat.replace", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat,
             LlmWireOutputTokenField.MaxCompletionTokens, usageMergeStyle: LlmWireUsageMergeStyle.ReplacePresent
         ))
-        let replaceDecoder = LlmWireCodec(LlmWireProtocol.ChatCompletions, replace).newStreamDecoder()
+        let replaceDecoder = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, replace).newStreamDecoder())
         let _ = replaceDecoder.push(event("{\"usage\":{\"prompt_tokens\":2},\"choices\":[]}"))
         let _ = replaceDecoder.push(event("{\"usage\":{\"prompt_tokens\":3},\"choices\":[]}"))
         let _ = replaceDecoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
@@ -1369,7 +1375,7 @@ class Llm4CjV02Tests {
             "test.chat.delta", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat,
             LlmWireOutputTokenField.MaxCompletionTokens, usageMergeStyle: LlmWireUsageMergeStyle.Delta
         ))
-        let deltaDecoder = LlmWireCodec(LlmWireProtocol.ChatCompletions, delta).newStreamDecoder()
+        let deltaDecoder = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, delta).newStreamDecoder())
         let _ = deltaDecoder.push(event("{\"usage\":{\"prompt_tokens\":2},\"choices\":[]}"))
         let _ = deltaDecoder.push(event("{\"usage\":{\"prompt_tokens\":3},\"choices\":[]}"))
         let _ = deltaDecoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
@@ -1379,7 +1385,7 @@ class Llm4CjV02Tests {
             "test.chat.monotonic", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat,
             LlmWireOutputTokenField.MaxCompletionTokens, usageMergeStyle: LlmWireUsageMergeStyle.Monotonic
         ))
-        let monotonicDecoder = LlmWireCodec(LlmWireProtocol.ChatCompletions, monotonic).newStreamDecoder()
+        let monotonicDecoder = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, monotonic).newStreamDecoder())
         let _ = monotonicDecoder.push(event("{\"usage\":{\"prompt_tokens\":5},\"choices\":[]}"))
         expectLlmError("llm.usage_decreased", { => let _ = monotonicDecoder.push(event("{\"usage\":{\"prompt_tokens\":4},\"choices\":[]}")) })
     }
@@ -1389,31 +1395,31 @@ class Llm4CjV02Tests {
         for (dialect in [openAiResponsesDialect(), deepSeekResponsesDialect()]) {
             let codec = LlmWireCodec(LlmWireProtocol.Responses, dialect)
             let body = "{\"id\":\"r\",\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}],\"usage\":{\"input_tokens\":2,\"output_tokens\":3}}"
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let streamed = succeededReply(decoder.push(event("{\"type\":\"response.completed\",\"response\":" + body + "}")))
-            expectTextReplyEquivalent(succeededReply(codec.decodeResponse(body)), streamed)
+            expectTextReplyEquivalent(succeededReply(testWireValue(codec.decodeResponse(body))), streamed)
         }
 
         for (dialect in [openAiChatDialect(), deepSeekChatDialect()]) {
             let codec = LlmWireCodec(LlmWireProtocol.ChatCompletions, dialect)
             let body = "{\"id\":\"c\",\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3}}"
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let _ = decoder.push(event("{\"id\":\"c\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"o\"}}]}"))
             let _ = decoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"k\"},\"finish_reason\":\"stop\"}]}"))
             let _ = decoder.push(event("{\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3}}"))
-            expectTextReplyEquivalent(succeededReply(codec.decodeResponse(body)), succeededReply(decoder.push(event("[DONE]"))))
+            expectTextReplyEquivalent(succeededReply(testWireValue(codec.decodeResponse(body))), succeededReply(decoder.push(event("[DONE]"))))
         }
 
         for (dialect in [anthropicMessagesDialect(), deepSeekMessagesDialect()]) {
             let codec = LlmWireCodec(LlmWireProtocol.Messages, dialect)
             let body = "{\"id\":\"a\",\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":2,\"output_tokens\":3}}"
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let _ = decoder.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"a\",\"model\":\"m\",\"usage\":{\"input_tokens\":2}}}"))
             let _ = decoder.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"))
             let _ = decoder.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}"))
             let _ = decoder.push(event("{\"type\":\"content_block_stop\",\"index\":0}"))
             let _ = decoder.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}"))
-            expectTextReplyEquivalent(succeededReply(codec.decodeResponse(body)), succeededReply(decoder.push(event("{\"type\":\"message_stop\"}"))))
+            expectTextReplyEquivalent(succeededReply(testWireValue(codec.decodeResponse(body))), succeededReply(decoder.push(event("{\"type\":\"message_stop\"}"))))
         }
     }
 
@@ -1422,7 +1428,7 @@ class Llm4CjV02Tests {
         let payload = StringBuilder(); for (_ in 0..3000) { payload.append("x") }
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "openai")
         try {
-            let _ = codec.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"future\",\"secret\":\"" + payload.toString() + "\"}]}")
+            let _ = testWireValue(codec.decodeResponse("{\"status\":\"completed\",\"output\":[{\"type\":\"future\",\"secret\":\"" + payload.toString() + "\"}]}"))
             @Fail("unknown semantic content must fail")
         } catch (error: LlmWireError) {
             @Expect(error.kind, LlmWireErrorKind.Unsupported)
@@ -1433,13 +1439,13 @@ class Llm4CjV02Tests {
             @Expect(error.diagnosticJson.getOrThrow().contains("raw_fragment"), false)
         }
 
-        let unknownStreamBlock = codec.newStreamDecoder()
+        let unknownStreamBlock = testWireValue(codec.newStreamDecoder())
         let _ = unknownStreamBlock.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         expectLlmError("llm.responses_stream_block_unsupported", { =>
             let _ = unknownStreamBlock.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"future\",\"id\":\"i\"}}"))
         })
 
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         try { let _ = decoder.finishTransport(); @Fail("EOF without terminal must fail") }
         catch (error: LlmWireError) {
             @Expect(error.kind, LlmWireErrorKind.InvalidWire)
@@ -1473,20 +1479,20 @@ class Llm4CjV02Tests {
         } catch (_: IllegalArgumentException) { () }
 
         let forged = "{\"protocol\":\"messages\",\"dialect_id\":\"anthropic.messages.v1\",\"native_type\":\"tool_use\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":0,\"complete\":true,\"payload\":{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":{}}}"
-        expectLlmError("llm.native_replay_type_unsupported", { => let _ = LlmWireNativeReplayBlock.restore(forged) })
+        expectWireError("llm.native_replay_type_unsupported", LlmWireNativeReplayBlock.restore(forged))
         let futureSchema = forged.replace("\"native_type\":\"tool_use\"", "\"native_type\":\"thinking\"").replace("\"schema_version\":1", "\"schema_version\":2")
-        expectLlmError("llm.native_replay_payload_invalid", { => let _ = LlmWireNativeReplayBlock.restore(futureSchema) })
+        expectWireError("llm.native_replay_payload_invalid", LlmWireNativeReplayBlock.restore(futureSchema))
         let conversation = forged.replace("\"native_type\":\"tool_use\"", "\"native_type\":\"thinking\"").replace("\"scope\":\"assistant_turn\"", "\"scope\":\"conversation\"")
-        expectLlmError("llm.native_replay_scope_unsupported", { => let _ = LlmWireNativeReplayBlock.restore(conversation) })
+        expectWireError("llm.native_replay_scope_unsupported", LlmWireNativeReplayBlock.restore(conversation))
 
-        let cachePlan = LlmWireCodec(LlmWireProtocol.Responses, deepSeekResponsesDialect(), capabilities: allCapabilities()).encodeRequest(
+        let cachePlan = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, deepSeekResponsesDialect(), capabilities: allCapabilities()).encodeRequest(
             LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))
-        )
+        ))
         @Expect(cachePlan.featureRequirementsForTest().size, 1)
         @Expect(cachePlan.featureRequirementsForTest()[0].featureId, "provider.prompt_cache_automatic")
-        let openAiCachePlan = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities()).encodeRequest(
+        let openAiCachePlan = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: allCapabilities()).encodeRequest(
             LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))
-        )
+        ))
         @Expect(openAiCachePlan.featureRequirementsForTest()[0].featureId, "openai.prompt_cache_automatic")
     }
 
@@ -1499,35 +1505,35 @@ class Llm4CjV02Tests {
             LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()),
             LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: allCapabilities())
         ]) {
-            expectLlmError("llm.tool_arguments_shape_invalid", { => let _ = codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [bad])])), maxOutputTokens: Some(2048))) })
+            expectWireError("llm.tool_arguments_shape_invalid", codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [bad])])), maxOutputTokens: Some(2048))))
         }
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        expectLlmError("llm.message_empty", { => let _ = chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [])])))) })
-        expectLlmError("llm.message_empty", { => let _ = chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock(""))])])))) })
+        expectWireError("llm.message_empty", chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [])])))))
+        expectWireError("llm.message_empty", chat.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock(""))])])))))
         let illegalName = LlmWireBlock.ToolCall(LlmWireToolCallBlock("c", "bad name", LlmWireToolArguments.Complete(testJson("{}"))))
-        expectLlmError("llm.tool_call_name_invalid", { => let _ = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [illegalName])])))) })
-        expectLlmError("llm.chat_legacy_function_call_unsupported", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"function_call\"}]}" ) })
+        expectWireError("llm.tool_call_name_invalid", LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities()).encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [illegalName])])))))
+        expectWireError("llm.chat_legacy_function_call_unsupported", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"function_call\"}]}" ))
     }
 
     @TestCase
     func t041MessagesAcceptRepeatedDeltasAndEnforceOrdering() {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         beginMessages(decoder)
         let _ = decoder.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":null},\"usage\":{\"output_tokens\":1}}"))
         let _ = decoder.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}"))
         match (decoder.push(event("{\"type\":\"message_stop\"}")).terminal) { case Some(LlmWireTerminal.Completed(reply)) => @Expect(reply.usage.outputTokens, Some(2)); case _ => @Fail("repeated message_delta") }
 
-        let changed = codec.newStreamDecoder(); beginMessages(changed)
+        let changed = testWireValue(codec.newStreamDecoder()); beginMessages(changed)
         let _ = changed.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"))
         expectLlmError("llm.messages_stop_reason_mismatch", { => let _ = changed.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}")) })
-        let gap = codec.newStreamDecoder(); beginMessages(gap)
+        let gap = testWireValue(codec.newStreamDecoder()); beginMessages(gap)
         expectLlmError("llm.messages_block_index_gap", { => let _ = gap.push(event("{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}")) })
     }
 
     @TestCase
     func t042ChatBuffersToolArgumentsUntilIdentityStarts() {
-        let decoder = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let decoder = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         match (decoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\"}}]}}]}" )).events[0]) { case LlmWireEvent.StreamStarted(_, _) => (); case _ => @Fail("chat stream start") }
         @Expect(decoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"x\\\":1}\"}}]}}]}" )).events.size, 0)
         let identity = decoder.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\"}]}}]}"))
@@ -1539,18 +1545,18 @@ class Llm4CjV02Tests {
     @TestCase
     func t043ResponsesLifecycleAndFinalLimitsFailClosed() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let withoutItem = codec.newStreamDecoder()
+        let withoutItem = testWireValue(codec.newStreamDecoder())
         expectLlmError("llm.responses_event_before_start", { => let _ = withoutItem.push(event("{\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"output_index\":0,\"content_index\":0,\"delta\":\"x\"}")) })
 
-        let doneOnly = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1))
+        let doneOnly = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1)))
         let _ = doneOnly.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = doneOnly.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"i\",\"call_id\":\"c\",\"name\":\"f\"}}"))
         expectLlmError("llm.stream_tool_arguments_too_large", { => let _ = doneOnly.push(event("{\"type\":\"response.function_call_arguments.done\",\"output_index\":0,\"item_id\":\"i\",\"arguments\":\"{}\"}")) })
 
-        let terminalOnly = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxTextBytes: 1))
+        let terminalOnly = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxTextBytes: 1)))
         expectLlmError("llm.stream_text_too_large", { => let _ = terminalOnly.push(event("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"xx\"}]}]}}")) })
 
-        let retained = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 1))
+        let retained = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 1)))
         expectLlmError("llm.stream_retained_state_too_large", { => let _ = retained.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"long\"}}")) })
     }
 
@@ -1575,33 +1581,33 @@ class Llm4CjV02Tests {
         expectIllegalArgument({ => let _ = LlmWireStreamLimits(maxEvents: 0) })
 
         let thinking = "{\"protocol\":\"messages\",\"dialect_id\":\"anthropic.messages.v1\",\"native_type\":\"thinking\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":0,\"complete\":true,\"payload\":{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}}"
-        @Expect(LlmWireNativeReplayBlock.restore(thinking).nativeType, "thinking")
+        @Expect(testWireValue(LlmWireNativeReplayBlock.restore(thinking)).nativeType, "thinking")
         let redacted = thinking.replace("\"native_type\":\"thinking\"", "\"native_type\":\"redacted_thinking\"").replace("{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}", "{\"type\":\"redacted_thinking\",\"data\":\"opaque\"}")
-        @Expect(LlmWireNativeReplayBlock.restore(redacted).nativeType, "redacted_thinking")
+        @Expect(testWireValue(LlmWireNativeReplayBlock.restore(redacted)).nativeType, "redacted_thinking")
         let chat = thinking.replace("\"protocol\":\"messages\"", "\"protocol\":\"chat_completions\"").replace("\"dialect_id\":\"anthropic.messages.v1\"", "\"dialect_id\":\"deepseek.chat.v1\"").replace("\"native_type\":\"thinking\"", "\"native_type\":\"reasoning_content\"").replace("{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}", "{\"type\":\"reasoning_content\",\"reasoning_content\":\"why\"}")
-        @Expect(LlmWireNativeReplayBlock.restore(chat).nativeType, "reasoning_content")
+        @Expect(testWireValue(LlmWireNativeReplayBlock.restore(chat)).nativeType, "reasoning_content")
         let reasoning = thinking.replace("\"protocol\":\"messages\"", "\"protocol\":\"responses\"").replace("\"dialect_id\":\"anthropic.messages.v1\"", "\"dialect_id\":\"openai.responses.v1\"").replace("\"native_type\":\"thinking\"", "\"native_type\":\"reasoning\"").replace("{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}", "{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[]}")
-        @Expect(LlmWireNativeReplayBlock.restore(reasoning).nativeType, "reasoning")
-        expectLlmError("llm.field_missing", { => let _ = LlmWireNativeReplayBlock.restore(thinking.replace(",\"signature\":\"sig\"", "")) })
-        expectLlmError("llm.native_replay_payload_invalid", { => let _ = LlmWireNativeReplayBlock.restore(reasoning.replace(",\"summary\":[]", "")) })
+        @Expect(testWireValue(LlmWireNativeReplayBlock.restore(reasoning)).nativeType, "reasoning")
+        expectWireError("llm.field_missing", LlmWireNativeReplayBlock.restore(thinking.replace(",\"signature\":\"sig\"", "")))
+        expectWireError("llm.native_replay_payload_invalid", LlmWireNativeReplayBlock.restore(reasoning.replace(",\"summary\":[]", "")))
     }
 
     @TestCase
     func t046EverySemanticStreamLimitCoversTerminalOnlyOutput() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
         let complete = "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"},{\"type\":\"refusal\",\"refusal\":\"no\"}]},{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[]},{\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\",\"arguments\":\"{}\"}]}}"
-        match (codec.newStreamDecoder().push(event(complete)).terminal) { case Some(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 4); case _ => @Fail("terminal-only output") }
+        match (testWireValue(codec.newStreamDecoder()).push(event(complete)).terminal) { case Some(LlmWireTerminal.Completed(reply)) => @Expect(reply.blocks.size, 4); case _ => @Fail("terminal-only output") }
 
-        let blocks = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxBlocks: 1))
+        let blocks = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxBlocks: 1)))
         expectLlmError("llm.stream_blocks_too_many", { => let _ = blocks.push(event(complete)) })
-        let calls = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolCalls: 1))
+        let calls = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolCalls: 1)))
         let twoCalls = "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"function_call\",\"call_id\":\"a\",\"name\":\"f\",\"arguments\":\"{}\"},{\"type\":\"function_call\",\"call_id\":\"b\",\"name\":\"g\",\"arguments\":\"{}\"}]}}"
         expectLlmError("llm.stream_tool_calls_too_many", { => let _ = calls.push(event(twoCalls)) })
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect())
-        let reasoning = chat.newStreamDecoder(limits: LlmWireStreamLimits(maxReasoningBytes: 1))
+        let reasoning = testWireValue(chat.newStreamDecoder(limits: LlmWireStreamLimits(maxReasoningBytes: 1)))
         expectLlmError("llm.stream_reasoning_too_large", { => let _ = reasoning.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"xx\"}}]}")) })
-        let events = chat.newStreamDecoder(limits: LlmWireStreamLimits(maxEvents: 1))
+        let events = testWireValue(chat.newStreamDecoder(limits: LlmWireStreamLimits(maxEvents: 1)))
         let _ = events.push(event("{\"choices\":[]}"))
         expectLlmError("llm.stream_events_too_many", { => let _ = events.push(event("{\"choices\":[]}")) })
     }
@@ -1624,15 +1630,15 @@ class Llm4CjV02Tests {
         @Expect(immutable.reasoningEfforts[0], LlmWireReasoningEffort.Low)
 
         let chat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        expectLlmError("llm.tool_call_id_missing", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}" ) })
-        expectLlmError("llm.tool_call_id_duplicate", { => let _ = chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}" ) })
+        expectWireError("llm.tool_call_id_missing", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}" ))
+        expectWireError("llm.tool_call_id_duplicate", chat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}" ))
 
-        let blockLimited = chat.newStreamDecoder(limits: LlmWireStreamLimits(maxBlocks: 1))
+        let blockLimited = testWireValue(chat.newStreamDecoder(limits: LlmWireStreamLimits(maxBlocks: 1)))
         expectLlmError("llm.stream_blocks_too_many", { => let _ = blockLimited.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\",\"reasoning_content\":\"y\"}}]}")) })
-        let terminalReasoning = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder(limits: LlmWireStreamLimits(maxReasoningBytes: 1))
+        let terminalReasoning = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder(limits: LlmWireStreamLimits(maxReasoningBytes: 1)))
         expectLlmError("llm.stream_reasoning_too_large", { => let _ = terminalReasoning.push(event("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"xx\"}]}]}}")) })
 
-        let usage = chat.newStreamDecoder()
+        let usage = testWireValue(chat.newStreamDecoder())
         let usageUpdate = usage.push(event("{\"choices\":[],\"usage\":{\"prompt_tokens\":3}}"))
         match (usageUpdate.events[1]) { case LlmWireEvent.UsageUpdated(value) => @Expect(value.inputTokens, Some(3)); case _ => @Fail("usage update") }
 
@@ -1640,7 +1646,7 @@ class Llm4CjV02Tests {
             "custom.deepseek.chat", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.DeepSeekChat,
             LlmWireOutputTokenField.MaxTokens
         )))
-        expectLlmError("llm.native_replay_type_unsupported", { => let _ = custom.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"reasoning_content\":\"why\"},\"finish_reason\":\"stop\"}]}" ) })
+        expectWireError("llm.native_replay_type_unsupported", custom.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{\"reasoning_content\":\"why\"},\"finish_reason\":\"stop\"}]}" ))
     }
 
     @TestCase
@@ -1649,54 +1655,54 @@ class Llm4CjV02Tests {
         let mutable = MutableTestDialect(initial)
         let frozen = LlmWireCodec(LlmWireProtocol.ChatCompletions, mutable)
         mutable.replace(LlmWireDialectContract("test.changed.chat", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.DeepSeekChat, LlmWireOutputTokenField.MaxTokens))
-        let frozenBody = frozen.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8)))
+        let frozenBody = testWireValue(frozen.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8))))
         @Expect(frozen.dialect.compatibilityId, "test.mutable.chat")
         @Expect(frozenBody.contains("max_completion_tokens"), true)
         @Expect(frozenBody.contains("\"max_tokens\""), false)
 
         let deepSeekMessages = LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect())
         let imageRequest = LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x.png"))])])), maxOutputTokens: Some(8))
-        expectLlmError("llm.image_input_unsupported", { => let _ = deepSeekMessages.encodeRequest(imageRequest) })
+        expectWireError("llm.image_input_unsupported", deepSeekMessages.encodeRequest(imageRequest))
         let visionMessages = LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect(), capabilities: LlmWireCapabilities(input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image])))
-        @Expect(visionMessages.encodeRequest(imageRequest).contains("\"type\":\"url\""), true)
-        let filePlan = visionMessages.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-test"))])])), maxOutputTokens: Some(8)))
+        @Expect(testWireValue(visionMessages.encodeRequest(imageRequest)).contains("\"type\":\"url\""), true)
+        let filePlan = testWireValue(visionMessages.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-test"))])])), maxOutputTokens: Some(8))))
         @Expect(filePlan.contains("\"file_id\":\"file-api-test\""), true)
         @Expect(filePlan.requiredHeadersForTest()[0].value, "files-api-2025-04-14")
         let visionCapabilities = LlmWireCapabilities(input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image]))
         let visionChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: visionCapabilities)
-        @Expect(visionChat.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-chat"))])])))).contains("\"type\":\"file\""), true)
+        @Expect(testWireValue(visionChat.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-chat"))])]))))).contains("\"type\":\"file\""), true)
         let visionResponses = LlmWireCodec(LlmWireProtocol.Responses, deepSeekResponsesDialect(), capabilities: visionCapabilities)
-        @Expect(visionResponses.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-responses"))])])))).contains("\"file_id\":\"file-api-responses\""), true)
-        expectLlmError("llm.image_media_type_unsupported", { => let _ = visionMessages.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "AAAA", mediaType: "image/svg+xml"))])])), maxOutputTokens: Some(8))) })
-        expectLlmError("llm.image_role_unsupported", { => let _ = visionResponses.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x.png"))])])))) })
+        @Expect(testWireValue(visionResponses.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-api-responses"))])]))))).contains("\"file_id\":\"file-api-responses\""), true)
+        expectWireError("llm.image_media_type_unsupported", visionMessages.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "AAAA", mediaType: "image/svg+xml"))])])), maxOutputTokens: Some(8))))
+        expectWireError("llm.image_role_unsupported", visionResponses.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x.png"))])])))))
 
-        let chatEof = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder()
+        let chatEof = testWireValue(LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect()).newStreamDecoder())
         let _ = chatEof.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
         expectLlmError("llm.stream_terminal_missing", { => let _ = chatEof.finishTransport() })
 
-        let duplicateStart = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let duplicateStart = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = duplicateStart.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         expectLlmError("llm.responses_start_duplicate", { => let _ = duplicateStart.push(event("{\"type\":\"response.created\",\"response\":{}}")) })
 
-        let duplicateValueDone = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let duplicateValueDone = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = duplicateValueDone.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = duplicateValueDone.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
         let _ = duplicateValueDone.push(event("{\"type\":\"response.content_part.added\",\"output_index\":0,\"item_id\":\"i\",\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}"))
         let _ = duplicateValueDone.push(event("{\"type\":\"response.output_text.done\",\"output_index\":0,\"item_id\":\"i\",\"content_index\":0,\"text\":\"\"}"))
         expectLlmError("llm.responses_value_done_duplicate", { => let _ = duplicateValueDone.push(event("{\"type\":\"response.output_text.done\",\"output_index\":0,\"item_id\":\"i\",\"content_index\":0,\"text\":\"\"}")) })
 
-        let partBeforeValue = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder()
+        let partBeforeValue = testWireValue(LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect()).newStreamDecoder())
         let _ = partBeforeValue.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = partBeforeValue.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
         let _ = partBeforeValue.push(event("{\"type\":\"response.content_part.added\",\"output_index\":0,\"item_id\":\"i\",\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}"))
         expectLlmError("llm.responses_content_value_incomplete", { => let _ = partBeforeValue.push(event("{\"type\":\"response.content_part.done\",\"output_index\":0,\"item_id\":\"i\",\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}")) })
 
         let strictChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect())
-        expectLlmError("llm.envelope_identity_mismatch", { => let _ = strictChat.decodeResponse("{\"object\":\"response\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\"}]}" ) })
-        expectLlmError("llm.tool_stop_without_call", { => let _ = strictChat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"tool_calls\"}]}" ) })
+        expectWireError("llm.envelope_identity_mismatch", strictChat.decodeResponse("{\"object\":\"response\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\"}]}" ))
+        expectWireError("llm.tool_stop_without_call", strictChat.decodeResponse("{\"choices\":[{\"index\":0,\"message\":{},\"finish_reason\":\"tool_calls\"}]}" ))
 
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let incomplete = responses.newStreamDecoder()
+        let incomplete = testWireValue(responses.newStreamDecoder())
         let _ = incomplete.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"model\":\"m\"}}"))
         let _ = incomplete.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\"}}"))
         let _ = incomplete.push(event("{\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"item_id\":\"i\",\"delta\":\"{\"}" ))
@@ -1705,7 +1711,7 @@ class Llm4CjV02Tests {
             case _ => @Fail("incomplete Responses terminal")
         }
 
-        let failed = responses.newStreamDecoder()
+        let failed = testWireValue(responses.newStreamDecoder())
         let _ = failed.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"f\"}}"))
         let _ = failed.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\"}}"))
         match (failed.push(event("{\"type\":\"response.failed\",\"response\":{\"id\":\"f\",\"status\":\"failed\",\"error\":{\"type\":\"server_error\",\"message\":\"failed\"}}}" )).terminal) {
@@ -1722,12 +1728,12 @@ class Llm4CjV02Tests {
     func t049ThinkingCombinationsAndContinuationProjectionFailClosed() {
         let tool = LlmWireTool("lookup", "lookup", testJson("{}"))
         let anthropic = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: allCapabilities())
-        expectLlmError("llm.thinking_tool_choice_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(1024), maxOutputTokens: Some(2048), toolChoice: LlmWireToolChoice.Required)) })
-        @Expect(anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive, maxOutputTokens: Some(2048), toolChoice: LlmWireToolChoice.Required)).contains("\"type\":\"any\""), true)
+        expectWireError("llm.thinking_tool_choice_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(1024), maxOutputTokens: Some(2048), toolChoice: LlmWireToolChoice.Required)))
+        @Expect(testWireValue(anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Adaptive, maxOutputTokens: Some(2048), toolChoice: LlmWireToolChoice.Required))).contains("\"type\":\"any\""), true)
 
         let deepSeek = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: allCapabilities())
-        expectLlmError("llm.thinking_tool_choice_unsupported", { => let _ = deepSeek.encodeRequest(LlmWireRequest("deepseek-v4-flash", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, toolChoice: LlmWireToolChoice.Auto)) })
-        @Expect(deepSeek.encodeRequest(LlmWireRequest("deepseek-v4-flash", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Disabled, toolChoice: LlmWireToolChoice.Required)).contains("\"tool_choice\":\"required\""), true)
+        expectWireError("llm.thinking_tool_choice_unsupported", deepSeek.encodeRequest(LlmWireRequest("deepseek-v4-flash", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, toolChoice: LlmWireToolChoice.Auto)))
+        @Expect(testWireValue(deepSeek.encodeRequest(LlmWireRequest("deepseek-v4-flash", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Disabled, toolChoice: LlmWireToolChoice.Required))).contains("\"tool_choice\":\"required\""), true)
 
         expectIllegalArgument({ => let _ = TestStandardDialect(LlmWireDialectContract(
             "custom.thinking.chat", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat,
@@ -1751,23 +1757,23 @@ class Llm4CjV02Tests {
             ))
         ) })
 
-        let replay = LlmWireNativeReplayBlock.restore(
+        let replay = testWireValue(LlmWireNativeReplayBlock.restore(
             "{\"protocol\":\"messages\",\"dialect_id\":\"anthropic.messages.v1\",\"native_type\":\"thinking\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":1,\"complete\":true,\"payload\":{\"type\":\"thinking\",\"thinking\":\"why\",\"signature\":\"sig\"}}"
-        )
+        ))
         let reply = LlmWireReply(blocks: [
             LlmWireOutputBlock.Refusal(LlmWireRefusalBlock("no")),
             LlmWireOutputBlock.NativeReplay(replay)
         ])
-        expectLlmError("llm.continuation_projection_lossy", { => let _ = reply.toContinuationInput() })
-        expectLlmError("llm.native_replay_projection_order_invalid", { => let _ = LlmWireReply(blocks: [
+        expectWireError("llm.continuation_projection_lossy", reply.toContinuationInput())
+        expectWireError("llm.native_replay_projection_order_invalid", LlmWireReply(blocks: [
             LlmWireOutputBlock.NativeReplay(replay)
-        ]).toContinuationInput() })
-        expectLlmError("llm.continuation_projection_lossy", { => let _ = LlmWireReply(blocks: [
+        ]).toContinuationInput())
+        expectWireError("llm.continuation_projection_lossy", LlmWireReply(blocks: [
             LlmWireOutputBlock.Refusal(LlmWireRefusalBlock("no"))
-        ]).toContinuationInput() })
-        expectLlmError("llm.continuation_projection_lossy", { => let _ = LlmWireReply(blocks: [
+        ]).toContinuationInput())
+        expectWireError("llm.continuation_projection_lossy", LlmWireReply(blocks: [
             LlmWireOutputBlock.Reasoning(LlmWireReasoningBlock("display only"))
-        ]).toContinuationInput() })
+        ]).toContinuationInput())
     }
 
     @TestCase
@@ -1775,14 +1781,14 @@ class Llm4CjV02Tests {
         let imageCapabilities = LlmWireCapabilities(input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image]))
         let openAiChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: imageCapabilities)
         let deepSeekChat = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: imageCapabilities)
-        let openAiFile = openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-openai"))])]))))
-        let deepSeekFile = deepSeekChat.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-deepseek"))])]))))
+        let openAiFile = testWireValue(openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-openai"))])])))))
+        let deepSeekFile = testWireValue(deepSeekChat.encodeRequest(LlmWireRequest("deepseek-v4-flash-vision-exp", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.File, "file-deepseek"))])])))))
         @Expect(openAiFile.contains("\"type\":\"file\",\"file\":{\"file_id\":\"file-openai\"}"), true)
         @Expect(openAiFile.contains("\"type\":\"file\",\"file_id\""), false)
         @Expect(deepSeekFile.contains("\"type\":\"file\",\"file_id\":\"file-deepseek\""), true)
         @Expect(deepSeekFile.contains("\"file\":{\"file_id\""), false)
-        let url = openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/image.png"))])]))))
-        let base64 = openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "AAAA", mediaType: "image/png"))])]))))
+        let url = testWireValue(openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/image.png"))])])))))
+        let base64 = testWireValue(openAiChat.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "AAAA", mediaType: "image/png"))])])))))
         @Expect(url.contains("\"image_url\":{\"url\":\"https://example.invalid/image.png\""), true)
         @Expect(base64.contains("data:image/png;base64,AAAA"), true)
 
@@ -1790,12 +1796,12 @@ class Llm4CjV02Tests {
             LlmWirePromptCacheLifetime.ProviderDefault, LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour
         ]))
         let anthropic = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: cacheCapabilities)
-        expectLlmError("llm.max_output_tokens_invalid", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes))) })
-        let oneHour = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.OneHour)))
+        expectWireError("llm.max_output_tokens_invalid", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes))))
+        let oneHour = testWireValue(anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.OneHour))))
         @Expect(oneHour.contains("\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}"), true)
-        expectLlmError("llm.max_output_tokens_invalid", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0))) })
-        expectLlmError("llm.cache_lifetime_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes))) })
-        expectLlmError("llm.max_output_tokens_invalid", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(-1), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes))) })
+        expectWireError("llm.max_output_tokens_invalid", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(0))))
+        expectWireError("llm.cache_lifetime_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes))))
+        expectWireError("llm.max_output_tokens_invalid", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(-1), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes))))
         expectIllegalArgument({ => let _ = LlmWireDialectContract(
             "test.anthropic.cache.invalid", LlmWireProtocol.Messages, LlmWireRequestStyle.AnthropicMessages,
             LlmWireOutputTokenField.MaxTokens, promptCacheStyle: LlmWirePromptCacheStyle.Anthropic,
@@ -1803,34 +1809,34 @@ class Llm4CjV02Tests {
         ) })
 
         let responses = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let _ = responses.decodeResponse(
+        let _ = testWireValue(responses.decodeResponse(
             "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":[]}]}"
-        )
-        expectLlmError("llm.field_missing", { => let _ = responses.decodeResponse(
+        ))
+        expectWireError("llm.field_missing", responses.decodeResponse(
             "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\",\"annotations\":[{\"type\":\"file_citation\"}]}]}]}"
-        ) })
-        expectLlmError("llm.field_missing", { => let _ = responses.decodeResponse(
+        ))
+        expectWireError("llm.field_missing", responses.decodeResponse(
             "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\",\"logprobs\":[{\"token\":\"answer\"}]}]}]}"
-        ) })
-        let _ = responses.decodeResponse(
+        ))
+        let _ = testWireValue(responses.decodeResponse(
             "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\",\"annotations\":[],\"logprobs\":[]}]}]}"
-        )
+        ))
 
         let messages = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect())
-        expectLlmError("llm.field_missing", { => let _ = messages.decodeResponse(
+        expectWireError("llm.field_missing", messages.decodeResponse(
             "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"answer\",\"citations\":[{\"type\":\"page_location\"}]}],\"stop_reason\":\"end_turn\"}"
-        ) })
-        let _ = messages.decodeResponse(
+        ))
+        let _ = testWireValue(messages.decodeResponse(
             "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\",\"category\":\"cyber\"}}"
-        )
-        expectLlmError("llm.messages_refusal_details_missing", { => let _ = messages.decodeResponse(
+        ))
+        expectWireError("llm.messages_refusal_details_missing", messages.decodeResponse(
             "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":\"refusal\"}"
-        ) })
-        let _ = messages.decodeResponse(
+        ))
+        let _ = testWireValue(messages.decodeResponse(
             "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"answer\",\"citations\":[]}],\"stop_reason\":\"end_turn\",\"stop_details\":null}"
-        )
+        ))
 
-        let citationStream = messages.newStreamDecoder(); beginMessages(citationStream)
+        let citationStream = testWireValue(messages.newStreamDecoder()); beginMessages(citationStream)
         let _ = citationStream.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"))
         let citationUpdate = citationStream.push(event(
             "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"citations_delta\",\"citation\":{\"type\":\"page_location\",\"cited_text\":\"source\",\"document_index\":0,\"document_title\":\"Doc\",\"start_page_number\":1,\"end_page_number\":2}}}"
@@ -1840,7 +1846,7 @@ class Llm4CjV02Tests {
         let _ = citationStream.push(event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"))
         let citedTerminal = citationStream.push(event("{\"type\":\"message_stop\"}"))
         match (succeededReply(citedTerminal).blocks[0]) { case LlmWireOutputBlock.Text(value) => @Expect(value.citations.size, 1); case _ => @Fail("cited stream text") }
-        let refusalStream = messages.newStreamDecoder(); beginMessages(refusalStream)
+        let refusalStream = testWireValue(messages.newStreamDecoder()); beginMessages(refusalStream)
         let refusalUpdate = refusalStream.push(event(
             "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\",\"category\":\"cyber\",\"explanation\":\"declined\"}}}"
         ))
@@ -1848,22 +1854,22 @@ class Llm4CjV02Tests {
         let refusalTerminal = refusalStream.push(event("{\"type\":\"message_stop\"}"))
         match (succeededReply(refusalTerminal).blocks[0]) { case LlmWireOutputBlock.Refusal(value) => @Expect(value.explanation, Some("declined")); case _ => @Fail("streamed refusal") }
 
-        expectLlmError("llm.chat_tool_type_unsupported", { => let _ = openAiChat.decodeResponse(
+        expectWireError("llm.chat_tool_type_unsupported", openAiChat.decodeResponse(
             "{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"type\":\"custom\",\"custom\":{\"name\":\"shell\",\"input\":\"pwd\"}}]},\"finish_reason\":\"tool_calls\"}]}"
-        ) })
-        expectLlmError("llm.chat_tool_call_type_missing", { => let _ = openAiChat.decodeResponse(
+        ))
+        expectWireError("llm.chat_tool_call_type_missing", openAiChat.decodeResponse(
             "{\"choices\":[{\"index\":0,\"message\":{\"tool_calls\":[{\"id\":\"c\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"
-        ) })
-        let customStream = openAiChat.newStreamDecoder()
+        ))
+        let customStream = testWireValue(openAiChat.newStreamDecoder())
         expectLlmError("llm.chat_tool_type_unsupported", { => let _ = customStream.push(event(
             "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"type\":\"custom\"}]}}]}"
         )) })
-        let missingTypeStream = openAiChat.newStreamDecoder()
+        let missingTypeStream = testWireValue(openAiChat.newStreamDecoder())
         let _ = missingTypeStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}"))
         let _ = missingTypeStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"))
         expectLlmError("llm.chat_tool_call_type_missing", { => let _ = missingTypeStream.push(event("[DONE]")) })
 
-        let repeatedTypeStream = openAiChat.newStreamDecoder()
+        let repeatedTypeStream = testWireValue(openAiChat.newStreamDecoder())
         let _ = repeatedTypeStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}"))
         let _ = repeatedTypeStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"type\":\"function\"}]}}]}"))
         let _ = repeatedTypeStream.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"))
@@ -1916,25 +1922,25 @@ class Llm4CjV02Tests {
         for (invalidValue in ["bad\rvalue", "bad\nvalue", "bad\u{0001}value", "bad\u{007f}value"]) {
             expectLlmError("llm.header_invalid", { => let _ = LlmWireHeader("x-test", invalidValue) })
         }
-        let merged = LlmWirePreparedRequest("{}", requiredHeaders: [
+        let merged = LlmWirePreparedRequest("{}", responseContext: testResponseContext(), requiredHeaders: [
             LlmWireHeader("anthropic-beta", "one,, two"), LlmWireHeader("x-test", "same")
         ]).mergeHeadersForTest([
             LlmWireHeader("Anthropic-Beta", "two,three"), LlmWireHeader("X-Test", "same")
         ])
         @Expect(merged[0].value, "one,two,three")
         expectLlmError("llm.required_header_conflict", { => let _ = LlmWirePreparedRequest(
-            "{}", requiredHeaders: [LlmWireHeader("x-test", "one")]
+            "{}", responseContext: testResponseContext(), requiredHeaders: [LlmWireHeader("x-test", "one")]
         ).mergeHeadersForTest([LlmWireHeader("x-test", "two")]) })
 
-        LlmWirePreparedRequest("{}", featureRequirements: [
+        LlmWirePreparedRequest("{}", responseContext: testResponseContext(), featureRequirements: [
             LlmWireFeatureRequirement("ready", LlmWireRequirementState.Satisfied),
             LlmWireFeatureRequirement("resolve", LlmWireRequirementState.Unknown("resolve me"))
         ]).validateForSend(Some(SatisfiedRequirementResolver()))
         expectLlmError("llm.feature_requirement_unsatisfied", { => LlmWirePreparedRequest(
-            "{}", featureRequirements: [LlmWireFeatureRequirement("blocked", LlmWireRequirementState.Unsatisfied("blocked"))]
+            "{}", responseContext: testResponseContext(), featureRequirements: [LlmWireFeatureRequirement("blocked", LlmWireRequirementState.Unsatisfied("blocked"))]
         ).validateForSend(Some(SatisfiedRequirementResolver())) })
         expectLlmError("llm.feature_requirement_unresolved", { => LlmWirePreparedRequest(
-            "{}", featureRequirements: [LlmWireFeatureRequirement("unknown", LlmWireRequirementState.Unknown("unknown"))]
+            "{}", responseContext: testResponseContext(), featureRequirements: [LlmWireFeatureRequirement("unknown", LlmWireRequirementState.Unknown("unknown"))]
         ).validateForSend(Some(UnknownRequirementResolver())) })
     }
 
@@ -2025,31 +2031,31 @@ class Llm4CjV02Tests {
         let capabilities = allCapabilities()
         let openAi = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: capabilities)
         for (tier in [LlmWireServiceTier.Auto, LlmWireServiceTier.Default, LlmWireServiceTier.Flex, LlmWireServiceTier.Priority, LlmWireServiceTier.Fast, LlmWireServiceTier.Ultrafast]) {
-            @Expect(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: tier)).contains("service_tier"), true)
+            @Expect(testWireValue(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: tier))).contains("service_tier"), true)
         }
         for (choice in [LlmWireToolChoice.Auto, LlmWireToolChoice.NoTools, LlmWireToolChoice.Required]) {
-            @Expect(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), toolChoice: choice)).contains("tool_choice"), true)
+            @Expect(testWireValue(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), toolChoice: choice))).contains("tool_choice"), true)
         }
-        @Expect(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), parallelToolCalls: Some(false), promptCacheRoutingKey: Some("route"), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes))).contains("prompt_cache_options"), true)
-        let automatic = openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault)))
+        @Expect(testWireValue(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), parallelToolCalls: Some(false), promptCacheRoutingKey: Some("route"), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes)))).contains("prompt_cache_options"), true)
+        let automatic = testWireValue(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))))
         automatic.validateForSend(Some(SatisfiedRequirementResolver()))
         let schema = LlmWireJsonSchema("answer", testJson("{}"), description: "desc", strict: false)
         for (format in [LlmWireStructuredOutput.Text, LlmWireStructuredOutput.JsonObject, LlmWireStructuredOutput.JsonSchema(schema)]) {
-            @Expect(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: format)).contains("format"), true)
+            @Expect(testWireValue(openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: format))).contains("format"), true)
         }
         let anthropic = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: capabilities)
         for (speed in [LlmWireGenerationSpeed.Standard, LlmWireGenerationSpeed.Fast]) {
-            let plan = anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), generationSpeed: speed))
+            let plan = testWireValue(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), generationSpeed: speed)))
             @Expect(plan.contains("speed"), true)
         }
         for (lifetime in [LlmWirePromptCacheLifetime.ProviderDefault, LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour]) {
-            @Expect(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(lifetime))).contains("cache_control"), true)
+            @Expect(testWireValue(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCache: LlmWirePromptCache.Automatic(lifetime)))).contains("cache_control"), true)
         }
         for (parallel in [true, false]) {
-            @Expect(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), maxOutputTokens: Some(8), parallelToolCalls: Some(parallel))).contains("disable_parallel_tool_use"), true)
+            @Expect(testWireValue(anthropic.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "lookup", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), maxOutputTokens: Some(8), parallelToolCalls: Some(parallel)))).contains("disable_parallel_tool_use"), true)
         }
         let deepSeek = LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: capabilities)
-        deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))).validateForSend(Some(SatisfiedRequirementResolver()))
+        testWireValue(deepSeek.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault)))).validateForSend(Some(SatisfiedRequirementResolver()))
         let unsupportedCache = LlmWireCodec(LlmWireProtocol.ChatCompletions, TestStandardDialect(LlmWireDialectContract(
             "test.no.cache", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat, LlmWireOutputTokenField.MaxCompletionTokens
         )))
@@ -2233,15 +2239,15 @@ class Llm4CjV02Tests {
         @Expect(supportsStructuredMode([LlmWireStructuredOutputMode.Text], LlmWireStructuredOutputMode.Text), true)
         @Expect(supportsStructuredMode([], LlmWireStructuredOutputMode.Text), false)
 
-        expectLlmError("llm.reasoning_effort_unsupported", { => limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)) })
+        expectWireError("llm.reasoning_effort_unsupported", limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)))
         let effortOnly = LlmWireCapabilities(thinking: LlmWireThinkingCapabilities(efforts: [LlmWireReasoningEffort.High]))
-        expectLlmError("llm.reasoning_effort_unsupported", { => LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: effortOnly).encodeRequest(
+        expectWireError("llm.reasoning_effort_unsupported", LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: effortOnly).encodeRequest(
             LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)
-        ) })
-        expectLlmError("llm.structured_output_unsupported", { => limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.Text)) })
-        expectLlmError("llm.service_tier_unsupported", { => limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Auto)) })
-        expectLlmError("llm.prompt_cache_routing_key_invalid", { => openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCacheRoutingKey: Some(""))) })
-        expectLlmError("llm.cache_lifetime_unsupported", { => limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes))) })
+        ))
+        expectWireError("llm.structured_output_unsupported", limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.Text)))
+        expectWireError("llm.service_tier_unsupported", limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Auto)))
+        expectWireError("llm.prompt_cache_routing_key_invalid", openAi.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCacheRoutingKey: Some(""))))
+        expectWireError("llm.cache_lifetime_unsupported", limited.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes))))
         for (block in [
             LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, " ")),
             LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "", mediaType: "image/png")),
@@ -2257,7 +2263,7 @@ class Llm4CjV02Tests {
     @TestCase
     func t057ResponsesContentLifecyclesReconcileWithoutSemanticLoss() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect())
-        let text = codec.newStreamDecoder()
+        let text = testWireValue(codec.newStreamDecoder())
         let _ = text.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"model\":\"m\"}}"))
         let _ = text.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
         let _ = text.push(event("{\"type\":\"response.content_part.added\",\"item_id\":\"i\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}"))
@@ -2269,7 +2275,7 @@ class Llm4CjV02Tests {
         let textTerminal = text.push(event("{\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"model\":\"m\",\"status\":\"completed\",\"output\":[{\"id\":\"i\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}}"))
         @Expect(succeededReply(textTerminal).blocks.size, 1)
 
-        let refusal = codec.newStreamDecoder()
+        let refusal = testWireValue(codec.newStreamDecoder())
         let _ = refusal.push(event("{\"type\":\"response.created\",\"response\":{}}"))
         let _ = refusal.push(event("{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"i\",\"type\":\"message\"}}"))
         let _ = refusal.push(event("{\"type\":\"response.content_part.added\",\"item_id\":\"i\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"refusal\",\"refusal\":\"\"}}"))
@@ -2310,34 +2316,30 @@ class Llm4CjV02Tests {
             case _ => @Fail("duplicate object members must be rejected")
         }
 
-        let profile = openAiResponsesModelProfile("model-a")
-        let codec = openAiResponsesCodec(profile)
+        let profile = testWireValue(openAiResponsesModelProfile("model-a"))
+        let codec = testWireValue(openAiResponsesCodec(profile))
         @Expect(codec.protocol, LlmWireProtocol.Responses)
         @Expect(codec.dialect.compatibilityId, "openai.responses.v1")
-        @Expect(codec.encodeRequest(LlmWireRequest("model-a", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))).contains("model-a"), true)
-        expectLlmError("llm.model_profile_mismatch", { =>
-            codec.encodeRequest(LlmWireRequest("model-b", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages()))))
-        })
-        expectLlmError("llm.model_profile_dialect_mismatch", { =>
-            openAiChatCodec(profile)
-        })
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest("model-a", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages()))))).contains("model-a"), true)
+        expectWireError("llm.model_profile_mismatch", codec.encodeRequest(LlmWireRequest("model-b", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))))
+        expectWireError("llm.model_profile_dialect_mismatch", openAiChatCodec(profile))
     }
 
     @TestCase
     func t059CodecBuilderKeepsInstructionsOrderedAndStreamingOperational() {
-        let codec = openAiChatCodec(openAiChatModelProfile("model-a"))
-        let builder = codec.newRequestBuilder()
-        builder.setInitialContext(LlmWireInitialContext(instructions: [
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model-a"))))
+        let builder = testWireValue(codec.newRequestBuilder())
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(instructions: [
             LlmWireInstruction(LlmWireInstructionRole.System, "system-first"),
             LlmWireInstruction(LlmWireInstructionRole.Developer, "developer-second")
-        ]))
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello-third"))]))
+        ])))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello-third"))])))
         let request = match (builder.build()) {
             case LlmWireResult.Ok(value) => value
             case LlmWireResult.Err(error) => throw error
         }
-        let fixed = codec.encodeRequest(request)
-        let streamed = codec.encodeRequest(request, streaming: true)
+        let fixed = testWireValue(codec.encodeRequest(request))
+        let streamed = testWireValue(codec.encodeRequest(request, streaming: true))
         @Expect(fixed.contains("\"stream\""), false)
         @Expect(streamed.contains("\"stream\":true"), true)
         let systemAt = fixed.indexOf("system-first").getOrThrow()
@@ -2351,11 +2353,11 @@ class Llm4CjV02Tests {
             case _ => @Fail("reset builder must validate the empty aggregate")
         }
 
-        let messages = anthropicMessagesCodec(anthropicMessagesModelProfile("claude"))
-        let unsupported = messages.newRequestBuilder()
-        unsupported.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.Developer, "developer")]))
-        unsupported.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello"))]))
-        unsupported.setMaxOutputTokens(Some(32))
+        let messages = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude"))))
+        let unsupported = testWireValue(messages.newRequestBuilder())
+        testWireValue(unsupported.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.Developer, "developer")])))
+        testWireValue(unsupported.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello"))])))
+        testWireValue(unsupported.setMaxOutputTokens(Some(32)))
         match (unsupported.build()) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.developer_instruction_unsupported")
             case _ => @Fail("Messages must reject developer instructions")
@@ -2377,22 +2379,22 @@ class Llm4CjV02Tests {
         ]
         let tool = LlmWireTool("inspect", "inspect an image", testJson("{}"))
 
-        let responses = openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: allCapabilities()))
-        let responsesBody = responses.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history)))).bodyText()
+        let responses = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: allCapabilities()))))
+        let responsesBody = testWireValue(responses.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history))))).bodyText()
         for (needle in ["function_call_output", "visible result", "input_image", "file-1"]) {
             @Expect(responsesBody.contains(needle), true)
         }
 
-        let openAiChat = openAiChatCodec(openAiChatModelProfile("model", capabilities: allCapabilities()))
-        let openAiBody = openAiChat.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history)))).bodyText()
+        let openAiChat = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model", capabilities: allCapabilities()))))
+        let openAiBody = testWireValue(openAiChat.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history))))).bodyText()
         @Expect(openAiBody.contains("\"file\":{\"file_id\":\"file-1\"}"), true)
 
-        let deepSeekChat = deepSeekChatCodec(deepSeekChatModelProfile("model", capabilities: allCapabilities()))
-        let deepSeekBody = deepSeekChat.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history)))).bodyText()
+        let deepSeekChat = testWireValue(deepSeekChatCodec(testWireValue(deepSeekChatModelProfile("model", capabilities: allCapabilities()))))
+        let deepSeekBody = testWireValue(deepSeekChat.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history))))).bodyText()
         @Expect(deepSeekBody.contains("\"type\":\"file\",\"file_id\":\"file-1\""), true)
 
-        let messages = anthropicMessagesCodec(anthropicMessagesModelProfile("model", capabilities: allCapabilities()))
-        let messagesPlan = messages.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history)), maxOutputTokens: Some(128)))
+        let messages = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model", capabilities: allCapabilities()))))
+        let messagesPlan = testWireValue(messages.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: ([tool]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(history)), maxOutputTokens: Some(128))))
         @Expect(messagesPlan.bodyText().contains("\"type\":\"tool_result\""), true)
         @Expect(messagesPlan.bodyText().contains("\"type\":\"file\",\"file_id\":\"file-1\""), true)
         @Expect(messagesPlan.requiredHeadersForTest()[0].value, "files-api-2025-04-14")
@@ -2400,8 +2402,8 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t061PreparedRequestsAndHttpResponsesCloseTheTransportBoundary() {
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("model"))
-        let prepared = codec.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages()))), streaming: true)
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model"))))
+        let prepared = testWireValue(codec.encodeRequest(LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages()))), streaming: true))
         let materialized = match (prepared.materialize(userHeaders: [LlmWireHeader("authorization", "Bearer token")])) {
             case LlmWireResult.Ok(value) => value
             case LlmWireResult.Err(error) => throw error
@@ -2411,8 +2413,8 @@ class Llm4CjV02Tests {
         @Expect(headerValue(materialized.headers, "accept"), "text/event-stream")
         @Expect(headerValue(materialized.headers, "authorization"), "Bearer token")
 
-        let requiring = anthropicMessagesCodec(anthropicMessagesModelProfile("claude", capabilities: allCapabilities()))
-            .encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast))
+        let requiring = testWireValue(testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude", capabilities: allCapabilities()))))
+            .encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast)))
         match (requiring.materialize()) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.feature_requirement_unresolved")
             case _ => @Fail("unknown feature requirements must fail closed")
@@ -2452,8 +2454,8 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t062FixedRepliesPreserveTypedProviderSemantics() {
-        let responses = openAiResponsesCodec(openAiResponsesModelProfile("gpt"))
-        let responseReply = succeededReply(responses.decodeResponse("""
+        let responses = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt"))))
+        let responseReply = succeededReply(testWireValue(responses.decodeResponse("""
         {"id":"resp","object":"response","model":"gpt","status":"completed","service_tier":"priority","output":[
           {"type":"message","role":"assistant","status":"completed","phase":"commentary","content":[
             {"type":"output_text","text":"source","annotations":[
@@ -2462,7 +2464,7 @@ class Llm4CjV02Tests {
             ],"logprobs":[{"token":"source","bytes":[115],"logprob":-0.25,"top_logprobs":[{"token":"Source","bytes":[83],"logprob":-1.5}]}]}
           ]}
         ],"usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}
-        """))
+        """)))
         match (responseReply.blocks[0]) {
             case LlmWireOutputBlock.Text(value) =>
                 @Expect(value.phase, LlmWireOutputPhase.Commentary)
@@ -2484,12 +2486,12 @@ class Llm4CjV02Tests {
         @Expect(responseReply.usage.totalTokens, Some(3))
         @Expect(responseReply.usage.serviceTier, Some("priority"))
 
-        let messages = anthropicMessagesCodec(anthropicMessagesModelProfile("claude"))
-        let citationReply = succeededReply(messages.decodeResponse("""
+        let messages = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude"))))
+        let citationReply = succeededReply(testWireValue(messages.decodeResponse("""
         {"id":"msg","type":"message","role":"assistant","model":"claude","content":[
           {"type":"text","text":"grass","citations":[{"type":"char_location","cited_text":"grass","document_index":0,"document_title":"Doc","start_char_index":0,"end_char_index":5}]}
         ],"stop_reason":"end_turn","stop_details":null,"usage":{"input_tokens":4,"output_tokens":1,"server_tool_use":{"web_search_requests":2,"web_fetch_requests":1},"service_tier":"standard"}}
-        """))
+        """)))
         match (citationReply.blocks[0]) {
             case LlmWireOutputBlock.Text(value) =>
                 @Expect(value.citations.size, 1)
@@ -2501,18 +2503,18 @@ class Llm4CjV02Tests {
         @Expect(citationReply.usage.webSearchRequests, Some(2))
         @Expect(citationReply.usage.webFetchRequests, Some(1))
 
-        let refusalReply = succeededReply(messages.decodeResponse("""
+        let refusalReply = succeededReply(testWireValue(messages.decodeResponse("""
         {"id":"msg-refusal","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"declined"},"usage":{"input_tokens":1,"output_tokens":0}}
-        """))
+        """)))
         match (refusalReply.blocks[0]) {
             case LlmWireOutputBlock.Refusal(value) => @Expect(value.category, Some("cyber")); @Expect(value.explanation, Some("declined"))
             case _ => @Fail("expected structured refusal")
         }
 
-        let chat = openAiChatCodec(openAiChatModelProfile("gpt"))
-        let chatReply = succeededReply(chat.decodeResponse("""
+        let chat = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("gpt"))))
+        let chatReply = succeededReply(testWireValue(chat.decodeResponse("""
         {"id":"chat","object":"chat.completion","model":"gpt","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop","logprobs":{"content":[{"token":"ok","bytes":[111,107],"logprob":-0.1,"top_logprobs":[]}]}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
-        """))
+        """)))
         match (chatReply.blocks[0]) {
             case LlmWireOutputBlock.Text(value) => @Expect(value.logprobs[0].token, "ok")
             case _ => @Fail("expected Chat text logprobs")
@@ -2521,13 +2523,13 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t063ChatChoicesKeepIndependentOutcomesAndContinuation() {
-        let codec = openAiChatCodec(openAiChatModelProfile("gpt"))
-        let reply = succeededReply(codec.decodeResponse("""
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("gpt"))))
+        let reply = succeededReply(testWireValue(codec.decodeResponse("""
         {"id":"chat-multi","object":"chat.completion","model":"gpt","choices":[
           {"index":0,"message":{"role":"assistant","content":"first"},"finish_reason":"stop"},
           {"index":1,"message":{"role":"assistant","content":null,"refusal":"declined"},"finish_reason":"stop"}
         ]}
-        """))
+        """)))
         @Expect(reply.choices.size, 2)
         @Expect(reply.choices[0].index, 0)
         match (reply.choices[0].outcome) { case LlmWireChoiceOutcome.Completed => (); case _ => @Fail("first choice must complete") }
@@ -2535,7 +2537,7 @@ class Llm4CjV02Tests {
             case LlmWireChoiceOutcome.Refused(value) => @Expect(value.text, "declined")
             case _ => @Fail("second choice must preserve refusal")
         }
-        expectLlmError("llm.continuation_choice_required", { => let _ = reply.toContinuationInput() })
+        expectWireError("llm.continuation_choice_required", reply.toContinuationInput())
         match (reply.toContinuationInput(0)) {
             case LlmWireResult.Ok(messages) =>
                 @Expect(messages.size, 1)
@@ -2546,17 +2548,17 @@ class Llm4CjV02Tests {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.continuation_choice_missing")
             case _ => @Fail("missing choice must fail")
         }
-        expectLlmError("llm.chat_choice_index_invalid", { => let _ = codec.decodeResponse("""
+        expectWireError("llm.chat_choice_index_invalid", codec.decodeResponse("""
         {"object":"chat.completion","choices":[
           {"index":1,"message":{"role":"assistant","content":"wrong"},"finish_reason":"stop"}
         ]}
-        """) })
+        """))
     }
 
     @TestCase
     func t064ByteStreamDecoderOwnsFramingHttpCancellationAndChoices() {
-        let codec = openAiChatCodec(openAiChatModelProfile("gpt"))
-        let decoder = codec.newStreamDecoder()
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("gpt"))))
+        let decoder = testWireValue(codec.newStreamDecoder())
         let first = match (decoder.push("data: {\"id\":\"chat-stream\",\"model\":\"gpt\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"}},{\"index\":1,\"delta\":{\"refusal\":\"declined\"}}]}\n\n")) {
             case LlmWireResult.Ok(value) => value
             case LlmWireResult.Err(error) => throw error
@@ -2570,12 +2572,12 @@ class Llm4CjV02Tests {
         @Expect(streamed.choices.size, 2)
         match (streamed.choices[1].outcome) { case LlmWireChoiceOutcome.Refused(value) => @Expect(value.text, "declined"); case _ => @Fail("streamed refusal choice") }
 
-        let fixed = succeededReply(codec.decodeResponse("""
+        let fixed = succeededReply(testWireValue(codec.decodeResponse("""
         {"id":"chat-stream","object":"chat.completion","model":"gpt","choices":[
           {"index":0,"message":{"role":"assistant","content":"first"},"finish_reason":"stop"},
           {"index":1,"message":{"role":"assistant","content":null,"refusal":"declined"},"finish_reason":"stop"}
         ]}
-        """))
+        """)))
         @Expect(streamed.choices.size, fixed.choices.size)
         match ((streamed.choices[0].blocks[0], fixed.choices[0].blocks[0])) {
             case (LlmWireOutputBlock.Text(left), LlmWireOutputBlock.Text(right)) => @Expect(left.text, right.text)
@@ -2594,12 +2596,12 @@ class Llm4CjV02Tests {
             case LlmWireResult.Err(error) => throw error
         }
 
-        let cancelled = codec.newStreamDecoder()
+        let cancelled = testWireValue(codec.newStreamDecoder())
         match (cancelled.cancel()) { case LlmWireResult.Ok(LlmWireTerminal.Cancelled(_)) => (); case _ => @Fail("cancel terminal") }
         match (cancelled.cancel()) { case LlmWireResult.Ok(LlmWireTerminal.Cancelled(_)) => (); case _ => @Fail("cancel must be idempotent") }
         match (cancelled.push("data: [DONE]\n\n")) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_closed"); case _ => @Fail("cancelled decoder accepted input") }
 
-        let poisoned = codec.newStreamDecoder(sseLimits: LlmWireSseLimits(maxEventBytes: 8))
+        let poisoned = testWireValue(codec.newStreamDecoder(sseLimits: LlmWireSseLimits(maxEventBytes: 8)))
         match (poisoned.push("data: too-long\n\n")) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.sse_event_too_large"); case _ => @Fail("SSE limit") }
         match (poisoned.push("data: x\n\n")) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_failed"); case _ => @Fail("poisoned decoder accepted input") }
     }
@@ -2669,37 +2671,35 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t066RequestBuilderValidatesImmediatelyAndResetsAllOptions() {
-        let codec = openAiChatCodec(openAiChatModelProfile("model", capabilities: allCapabilities()))
-        let builder = codec.newRequestBuilder()
-        expectLlmError("llm.instruction_empty", { => builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")])) })
-        expectLlmError("llm.message_empty", { => builder.appendMessage(LlmWireMessage(LlmWireRole.User, [])) })
-        expectLlmError("llm.image_url_invalid", { =>
-            builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, ""))]))
-        })
-        expectLlmError("llm.tool_name_invalid", { => builder.setInitialContext(toolsTranscript([LlmWireTool("bad name", "", testJson("{}"))]).initialContext) })
-        expectLlmError("llm.tool_schema_invalid", { => builder.setInitialContext(toolsTranscript([LlmWireTool("valid", "", testJson("[]"))]).initialContext) })
-        expectLlmError("llm.thinking_budget_invalid", { => builder.setThinking(LlmWireThinkingMode.Budget(1)) })
-        expectLlmError("llm.reasoning_effort_mode_unsupported", { => builder.setThinking(LlmWireThinkingMode.Disabled, effort: LlmWireReasoningEffort.Low) })
-        expectLlmError("llm.max_output_tokens_invalid", { => builder.setMaxOutputTokens(Some(0)) })
-        expectLlmError("llm.max_output_tokens_invalid", { => builder.setMaxOutputTokens(Some(-1)) })
-        expectLlmError("llm.prompt_cache_routing_key_invalid", { => builder.setPromptCache(LlmWirePromptCache.ProviderDefault, routingKey: Some("")) })
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model", capabilities: allCapabilities()))))
+        let builder = testWireValue(codec.newRequestBuilder())
+        expectWireError("llm.instruction_empty", builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")])))
+        expectWireError("llm.message_empty", builder.appendMessage(LlmWireMessage(LlmWireRole.User, [])))
+        expectWireError("llm.image_url_invalid", builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, ""))])))
+        expectWireError("llm.tool_name_invalid", builder.setInitialContext(toolsTranscript([LlmWireTool("bad name", "", testJson("{}"))]).initialContext))
+        expectWireError("llm.tool_schema_invalid", builder.setInitialContext(toolsTranscript([LlmWireTool("valid", "", testJson("[]"))]).initialContext))
+        expectWireError("llm.thinking_budget_invalid", builder.setThinking(LlmWireThinkingMode.Budget(1)))
+        expectWireError("llm.reasoning_effort_mode_unsupported", builder.setThinking(LlmWireThinkingMode.Disabled, effort: LlmWireReasoningEffort.Low))
+        expectWireError("llm.max_output_tokens_invalid", builder.setMaxOutputTokens(Some(0)))
+        expectWireError("llm.max_output_tokens_invalid", builder.setMaxOutputTokens(Some(-1)))
+        expectWireError("llm.prompt_cache_routing_key_invalid", builder.setPromptCache(LlmWirePromptCache.ProviderDefault, routingKey: Some("")))
 
-        builder.setThinking(LlmWireThinkingMode.Budget(1024))
-        builder.setThinking(LlmWireThinkingMode.ProviderDefault)
-        builder.setPromptCache(LlmWirePromptCache.ProviderDefault)
+        testWireValue(builder.setThinking(LlmWireThinkingMode.Budget(1024)))
+        testWireValue(builder.setThinking(LlmWireThinkingMode.ProviderDefault))
+        testWireValue(builder.setPromptCache(LlmWirePromptCache.ProviderDefault))
 
-        builder.setInitialContext(LlmWireInitialContext(
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(
             instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "system")],
             tools: [LlmWireToolDeclaration(LlmWireTool("lookup", "lookup", testJson("{}")))]
-        ))
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello"))]))
-        builder.setThinking(LlmWireThinkingMode.ProviderDefault, effort: LlmWireReasoningEffort.Low)
-        builder.setMaxOutputTokens(Some(64))
+        )))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("hello"))])))
+        testWireValue(builder.setThinking(LlmWireThinkingMode.ProviderDefault, effort: LlmWireReasoningEffort.Low))
+        testWireValue(builder.setMaxOutputTokens(Some(64)))
         builder.setParallelToolCalls(Some(true))
         builder.setServiceTier(LlmWireServiceTier.Priority)
         builder.setGenerationSpeed(LlmWireGenerationSpeed.Fast)
         builder.setGenerationSpeed(LlmWireGenerationSpeed.ProviderDefault)
-        builder.setPromptCache(LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), routingKey: Some("route"))
+        testWireValue(builder.setPromptCache(LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes), routingKey: Some("route")))
         builder.setToolChoice(LlmWireToolChoice.Auto)
         builder.setStructuredOutput(LlmWireStructuredOutput.JsonObject)
         match (builder.build()) {
@@ -2708,9 +2708,9 @@ class Llm4CjV02Tests {
         }
 
         builder.reset()
-        builder.setMaxOutputTokens(None)
+        testWireValue(builder.setMaxOutputTokens(None))
         builder.setParallelToolCalls(None)
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("after reset"))]))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("after reset"))])))
         match (builder.build()) {
             case LlmWireResult.Ok(value) => @Expect(value.transcript.initialContext.tools.size, 0)
             case LlmWireResult.Err(error) => throw error
@@ -2720,16 +2720,16 @@ class Llm4CjV02Tests {
     @TestCase
     func t067FactoryLimitsAndChoiceBoundariesCoverAllPublicBranches() {
         let profiles = [
-            openAiResponsesModelProfile("r"), openAiChatModelProfile("c"), anthropicMessagesModelProfile("a"),
-            deepSeekResponsesModelProfile("dr"), deepSeekChatModelProfile("dc"), deepSeekMessagesModelProfile("dm")
+            testWireValue(openAiResponsesModelProfile("r")), testWireValue(openAiChatModelProfile("c")), testWireValue(anthropicMessagesModelProfile("a")),
+            testWireValue(deepSeekResponsesModelProfile("dr")), testWireValue(deepSeekChatModelProfile("dc")), testWireValue(deepSeekMessagesModelProfile("dm"))
         ]
-        @Expect(openAiResponsesCodec(profiles[0]).protocol, LlmWireProtocol.Responses)
-        @Expect(openAiChatCodec(profiles[1]).protocol, LlmWireProtocol.ChatCompletions)
-        @Expect(anthropicMessagesCodec(profiles[2]).protocol, LlmWireProtocol.Messages)
-        @Expect(deepSeekResponsesCodec(profiles[3]).protocol, LlmWireProtocol.Responses)
-        @Expect(deepSeekChatCodec(profiles[4]).protocol, LlmWireProtocol.ChatCompletions)
-        @Expect(deepSeekMessagesCodec(profiles[5]).protocol, LlmWireProtocol.Messages)
-        expectLlmError("llm.model_missing", { => let _ = openAiResponsesModelProfile(" ") })
+        @Expect(testWireValue(openAiResponsesCodec(profiles[0])).protocol, LlmWireProtocol.Responses)
+        @Expect(testWireValue(openAiChatCodec(profiles[1])).protocol, LlmWireProtocol.ChatCompletions)
+        @Expect(testWireValue(anthropicMessagesCodec(profiles[2])).protocol, LlmWireProtocol.Messages)
+        @Expect(testWireValue(deepSeekResponsesCodec(profiles[3])).protocol, LlmWireProtocol.Responses)
+        @Expect(testWireValue(deepSeekChatCodec(profiles[4])).protocol, LlmWireProtocol.ChatCompletions)
+        @Expect(testWireValue(deepSeekMessagesCodec(profiles[5])).protocol, LlmWireProtocol.Messages)
+        expectWireError("llm.model_missing", openAiResponsesModelProfile(" "))
         expectLlmError("llm.choice_index_invalid", { => let _ = LlmWireChoice(-1, [], LlmWireChoiceOutcome.Completed) })
 
         @Expect(LlmWireResult<Int64>.Ok(1).isOk(), true)
@@ -2745,9 +2745,9 @@ class Llm4CjV02Tests {
             "example.responses.v1", LlmWireProtocol.Responses, LlmWireRequestStyle.OpenAiResponses,
             LlmWireOutputTokenField.MaxOutputTokens
         )))
-        expectLlmError("llm.model_missing", { => let _ = unprofiled.newRequestBuilder() })
-        @Expect(unprofiled.newRequestBuilder(model: "explicit").build().isOk(), false)
-        match (openAiResponsesCodec(profiles[0]).newHttpStreamDecoder(99)) {
+        expectWireError("llm.model_missing", unprofiled.newRequestBuilder())
+        @Expect(testWireValue(unprofiled.newRequestBuilder(model: "explicit")).build().isOk(), false)
+        match (testWireValue(openAiResponsesCodec(profiles[0])).newHttpStreamDecoder(99)) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.http_status_invalid")
             case _ => @Fail("invalid streaming HTTP status must fail")
         }
@@ -2755,39 +2755,39 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t068ValidationCombinationErrorsRemainDialectSpecific() {
-        let anthropic = anthropicMessagesCodec(anthropicMessagesModelProfile("claude", capabilities: allCapabilities()))
-        expectLlmError("llm.max_output_tokens_required", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))) })
-        expectLlmError("llm.reasoning_effort_mode_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(64), thinkingMode: LlmWireThinkingMode.ProviderDefault, reasoningEffort: LlmWireReasoningEffort.Low)) })
+        let anthropic = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude", capabilities: allCapabilities()))))
+        expectWireError("llm.max_output_tokens_required", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))))
+        expectWireError("llm.reasoning_effort_mode_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(64), thinkingMode: LlmWireThinkingMode.ProviderDefault, reasoningEffort: LlmWireReasoningEffort.Low)))
 
-        let deepSeekChat = deepSeekChatCodec(deepSeekChatModelProfile("deepseek", capabilities: allCapabilities()))
-        expectLlmError("llm.reasoning_effort_mode_unsupported", { => let _ = deepSeekChat.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)) })
-        let deepSeekMessages = deepSeekMessagesCodec(deepSeekMessagesModelProfile("deepseek", capabilities: allCapabilities()))
-        expectLlmError("llm.reasoning_effort_mode_unsupported", { => let _ = deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(64), reasoningEffort: LlmWireReasoningEffort.Low)) })
+        let deepSeekChat = testWireValue(deepSeekChatCodec(testWireValue(deepSeekChatModelProfile("deepseek", capabilities: allCapabilities()))))
+        expectWireError("llm.reasoning_effort_mode_unsupported", deepSeekChat.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), reasoningEffort: LlmWireReasoningEffort.Low)))
+        let deepSeekMessages = testWireValue(deepSeekMessagesCodec(testWireValue(deepSeekMessagesModelProfile("deepseek", capabilities: allCapabilities()))))
+        expectWireError("llm.reasoning_effort_mode_unsupported", deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(64), reasoningEffort: LlmWireReasoningEffort.Low)))
 
         let call = LlmWireBlock.ToolCall(LlmWireToolCallBlock("call", "tool", LlmWireToolArguments.Complete(testJson("{}"))))
         let failed = LlmWireBlock.ToolResult(toolResultText("call", "failed", isError: true))
         let errorConversation = [LlmWireMessage(LlmWireRole.Assistant, [call]), LlmWireMessage(LlmWireRole.User, [failed])]
-        let marked = deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(errorConversation)), maxOutputTokens: Some(64)))
+        let marked = testWireValue(deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(errorConversation)), maxOutputTokens: Some(64))))
         @Expect(marked.contains("[tool_error]"), true)
         @Expect(marked.contains("is_error"), false)
         @Expect(marked.contains("failed"), true)
         let markedImageConversation = [LlmWireMessage(LlmWireRole.Assistant, [call]), LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(LlmWireToolResultBlock("call", [LlmWireToolResultContent.Text(LlmWireTextBlock("failed")), LlmWireToolResultContent.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "AAAA", mediaType: "image/png"))], isError: true))])]
-        let markedImage = deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(markedImageConversation)), maxOutputTokens: Some(64)))
+        let markedImage = testWireValue(deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(markedImageConversation)), maxOutputTokens: Some(64))))
         @Expect(markedImage.contains("[tool_error]"), true)
         @Expect(markedImage.contains("base64"), true)
         let plainConversation = [LlmWireMessage(LlmWireRole.Assistant, [call]), LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("call", "done"))])]
-        let plain = deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(plainConversation)), maxOutputTokens: Some(64)))
+        let plain = testWireValue(deepSeekMessages.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(plainConversation)), maxOutputTokens: Some(64))))
         @Expect(plain.contains("[tool_error]"), false)
         @Expect(plain.contains("is_error"), false)
-        let anthropicPlain = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(plainConversation)), maxOutputTokens: Some(64)))
+        let anthropicPlain = testWireValue(anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(plainConversation)), maxOutputTokens: Some(64))))
         @Expect(anthropicPlain.contains("\"is_error\":false"), true)
         let chatForName = LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: allCapabilities())
-        expectLlmError("llm.tool_call_name_invalid", { => let _ = chatForName.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"bad name!\",\"arguments\":\"{}\"}}]}}]}") })
+        expectWireError("llm.tool_call_name_invalid", chatForName.decodeResponse("{\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"bad name!\",\"arguments\":\"{}\"}}]}}]}"))
         let strictMessages = LlmWireCodec(LlmWireProtocol.Messages, TestStandardDialect(LlmWireDialectContract(
             "test.messages.no.tool.error", LlmWireProtocol.Messages, LlmWireRequestStyle.AnthropicMessages,
             LlmWireOutputTokenField.MaxTokens
         )), capabilities: allCapabilities())
-        expectLlmError("llm.tool_result_error_semantics_unsupported", { => let _ = strictMessages.encodeRequest(LlmWireRequest("test", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(errorConversation)), maxOutputTokens: Some(64))) })
+        expectWireError("llm.tool_result_error_semantics_unsupported", strictMessages.encodeRequest(LlmWireRequest("test", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("tool", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(errorConversation)), maxOutputTokens: Some(64))))
         expectIllegalArgument({ => let _ = LlmWireDialectContract(
             "test.chat.native.tool.error", LlmWireProtocol.ChatCompletions, LlmWireRequestStyle.OpenAiChat,
             LlmWireOutputTokenField.MaxCompletionTokens, toolErrorStyle: LlmWireToolErrorStyle.NativeField
@@ -2862,7 +2862,7 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t070ProviderMetadataDecodersCoverEveryTypedAndRejectedShape() {
-        let responses = openAiResponsesCodec(openAiResponsesModelProfile("gpt"))
+        let responses = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt"))))
         @Expect(decodeResponsesPhase(responses, parseWireJson("{\"phase\":\"commentary\"}"), 0), LlmWireOutputPhase.Commentary)
         @Expect(decodeResponsesPhase(responses, parseWireJson("{\"phase\":\"final_answer\"}"), 0), LlmWireOutputPhase.Final)
         @Expect(decodeResponsesPhase(responses, parseWireJson("{}"), 0), LlmWireOutputPhase.Unspecified)
@@ -2892,7 +2892,7 @@ class Llm4CjV02Tests {
         expectLlmError("llm.logprob_byte_invalid", { => let _ = decodeLogprobBytes(parseWireJson("{\"bytes\":[-1]}"), "test") })
         expectLlmError("llm.logprob_byte_invalid", { => let _ = decodeLogprobBytes(parseWireJson("{\"bytes\":[256]}"), "test") })
 
-        let messages = anthropicMessagesCodec(anthropicMessagesModelProfile("claude"))
+        let messages = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude"))))
         let citations = [
             decodeMessagesCitation(messages, parseWireJson("{\"type\":\"char_location\",\"cited_text\":\"a\",\"document_index\":0,\"document_title\":\"d\",\"start_char_index\":1,\"end_char_index\":2}"), 0, "test"),
             decodeMessagesCitation(messages, parseWireJson("{\"type\":\"page_location\",\"cited_text\":\"b\",\"document_index\":0,\"document_title\":\"d\",\"start_page_number\":1,\"end_page_number\":2}"), 0, "test"),
@@ -2915,7 +2915,7 @@ class Llm4CjV02Tests {
 
     @TestCase
     func t071ByteStreamWrapperCoversHttpFramingAndTerminalFailureEdges() {
-        let codec = openAiChatCodec(openAiChatModelProfile("gpt"))
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("gpt"))))
         let limited = match (codec.newHttpStreamDecoder(429, sseLimits: LlmWireSseLimits(maxErrorBodyBytes: 2))) {
             case LlmWireResult.Ok(value) => value
             case LlmWireResult.Err(error) => throw error
@@ -2959,7 +2959,7 @@ class Llm4CjV02Tests {
             case LlmWireResult.Err(error) => throw error
         }
 
-        let incompleteUtf8 = codec.newStreamDecoder()
+        let incompleteUtf8 = testWireValue(codec.newStreamDecoder())
         match (incompleteUtf8.push([0xe2u8, 13u8])) {
             case LlmWireResult.Ok(_) => ()
             case LlmWireResult.Err(error) => throw error
@@ -2969,7 +2969,7 @@ class Llm4CjV02Tests {
             case _ => @Fail("incomplete UTF-8 at EOF must fail")
         }
 
-        let malformedSemantic = codec.newStreamDecoder()
+        let malformedSemantic = testWireValue(codec.newStreamDecoder())
         match (malformedSemantic.push("data: {}\n\n")) {
             case LlmWireResult.Err(_) => ()
             case _ => @Fail("malformed semantic event must fail through byte framing")
@@ -2986,7 +2986,7 @@ class Llm4CjV02Tests {
         let cancelled = LlmWireTerminal.Cancelled(LlmWireFailure(LlmWireFailureKind.Cancelled, "cancelled"))
         @Expect(terminalEvents(cancelled).size, 1)
 
-        let closed = codec.newStreamDecoder()
+        let closed = testWireValue(codec.newStreamDecoder())
         let _ = closed.cancel()
         match (closed.finish()) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_closed")
@@ -3012,47 +3012,47 @@ class Llm4CjV02Tests {
         @Expect(jsonFactoryValue(LlmWireJson.array([])).field("x").isNone(), true)
 
         let full = allCapabilities()
-        let responses = openAiResponsesCodec(openAiResponsesModelProfile("gpt", capabilities: full))
-        expectLlmError("llm.model_profile_mismatch", { => let _ = responses.encodeRequest(LlmWireRequest("other", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))) })
-        expectLlmError("llm.responses_input_required", { => let _ = responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([])))) })
-        expectLlmError("llm.tool_choice_without_tools", { => let _ = responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), toolChoice: LlmWireToolChoice.Auto)) })
-        expectLlmError("llm.parallel_tools_without_tools", { => let _ = responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), parallelToolCalls: Some(true))) })
-        expectLlmError("llm.structured_output_document_unsupported", { => let _ = responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(testJson("{}")))) })
-        expectLlmError("llm.tool_schema_invalid", { => let _ = responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("[]"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))) })
+        let responses = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt", capabilities: full))))
+        expectWireError("llm.model_profile_mismatch", responses.encodeRequest(LlmWireRequest("other", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())))))
+        expectWireError("llm.responses_input_required", responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([])))))
+        expectWireError("llm.tool_choice_without_tools", responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), toolChoice: LlmWireToolChoice.Auto)))
+        expectWireError("llm.parallel_tools_without_tools", responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), parallelToolCalls: Some(true))))
+        expectWireError("llm.structured_output_document_unsupported", responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), structuredOutput: LlmWireStructuredOutput.JsonSchemaDocument(testJson("{}")))))
+        expectWireError("llm.tool_schema_invalid", responses.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("[]"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))))
 
-        let noFeatures = openAiResponsesCodec(openAiResponsesModelProfile("gpt"))
-        expectLlmError("llm.tools_unsupported", { => let _ = noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))) })
-        let toolsWithoutParallel = openAiResponsesCodec(openAiResponsesModelProfile(
+        let noFeatures = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt"))))
+        expectWireError("llm.tools_unsupported", noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())))))
+        let toolsWithoutParallel = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile(
             "gpt", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))
-        ))
-        expectLlmError("llm.parallel_tools_unsupported", { => let _ = toolsWithoutParallel.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), parallelToolCalls: Some(true))) })
-        expectLlmError("llm.service_tier_unsupported", { => let _ = noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Priority)) })
-        expectLlmError("llm.generation_speed_unsupported", { => let _ = noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), generationSpeed: LlmWireGenerationSpeed.Fast)) })
-        expectLlmError("llm.prompt_cache_routing_unsupported", { => let _ = anthropicMessagesCodec(anthropicMessagesModelProfile("claude", capabilities: full)).encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCacheRoutingKey: Some("route"))) })
+        ))))
+        expectWireError("llm.parallel_tools_unsupported", toolsWithoutParallel.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(tools: ([LlmWireTool("lookup", "", testJson("{}"))]).map({tool: LlmWireTool => LlmWireToolDeclaration(tool)})), items: messageItems(validMessages())), parallelToolCalls: Some(true))))
+        expectWireError("llm.service_tier_unsupported", noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), serviceTier: LlmWireServiceTier.Priority)))
+        expectWireError("llm.generation_speed_unsupported", noFeatures.encodeRequest(LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), generationSpeed: LlmWireGenerationSpeed.Fast)))
+        expectWireError("llm.prompt_cache_routing_unsupported", testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude", capabilities: full)))).encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), promptCacheRoutingKey: Some("route"))))
 
-        let anthropic = anthropicMessagesCodec(anthropicMessagesModelProfile("claude", capabilities: full))
-        expectLlmError("llm.developer_instruction_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.Developer, "developer")]), items: messageItems(validMessages())), maxOutputTokens: Some(8))) })
-        expectLlmError("llm.thinking_budget_exceeds_output", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(1024), maxOutputTokens: Some(1024))) })
-        expectLlmError("llm.thinking_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, maxOutputTokens: Some(2048))) })
-        expectLlmError("llm.structured_output_metadata_unsupported", { => let _ = anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("answer", testJson("{}"))))) })
+        let anthropic = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude", capabilities: full))))
+        expectWireError("llm.developer_instruction_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.Developer, "developer")]), items: messageItems(validMessages())), maxOutputTokens: Some(8))))
+        expectWireError("llm.thinking_budget_exceeds_output", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Budget(1024), maxOutputTokens: Some(1024))))
+        expectWireError("llm.thinking_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), thinkingMode: LlmWireThinkingMode.Enabled, maxOutputTokens: Some(2048))))
+        expectWireError("llm.structured_output_metadata_unsupported", anthropic.encodeRequest(LlmWireRequest("claude", LlmWireTranscript(LlmWireInitialContext(), items: messageItems(validMessages())), maxOutputTokens: Some(8), structuredOutput: LlmWireStructuredOutput.JsonSchema(LlmWireJsonSchema("answer", testJson("{}"))))))
 
-        let noVision = deepSeekResponsesCodec(deepSeekResponsesModelProfile("deepseek"))
-        expectLlmError("llm.image_input_unsupported", { => let _ = noVision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x"))])])))) })
-        let vision = deepSeekResponsesCodec(deepSeekResponsesModelProfile(
+        let noVision = testWireValue(deepSeekResponsesCodec(testWireValue(deepSeekResponsesModelProfile("deepseek"))))
+        expectWireError("llm.image_input_unsupported", noVision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x"))])])))))
+        let vision = testWireValue(deepSeekResponsesCodec(testWireValue(deepSeekResponsesModelProfile(
             "deepseek", capabilities: LlmWireCapabilities(input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image]))
-        ))
-        expectLlmError("llm.image_role_unsupported", { => let _ = vision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x"))])])))) })
-        expectLlmError("llm.image_media_type_unsupported", { => let _ = vision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "x", mediaType: "image/svg+xml"))])])))) })
+        ))))
+        expectWireError("llm.image_role_unsupported", vision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.invalid/x"))])])))))
+        expectWireError("llm.image_media_type_unsupported", vision.encodeRequest(LlmWireRequest("deepseek", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Image(LlmWireImageBlock(LlmWireImageSourceKind.Base64, "x", mediaType: "image/svg+xml"))])])))))
     }
 
     @TestCase
     func t073TransportAndCodecHelpersCoverBothSidesOfEveryDecision() {
         @Expect(responseHeader([LlmWireHeader("x-request-id", "id")], ["request-id", "x-request-id"]), "id")
         @Expect(responseHeader([], ["x-request-id"]), "")
-        let codec = openAiChatCodec(openAiChatModelProfile("test"))
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("test"))))
         let absent: Array<LlmWireHeader> = []
         for (headers in [absent, [LlmWireHeader("retry-after", "2")]]) {
-            match (streamRegressionValue(codec.decodeResponse(LlmWireHttpResponse(429, headers, [])))) {
+            match (testWireValue(codec.decodeResponse(LlmWireHttpResponse(429, headers, [])))) {
                 case LlmWireResponseState.Terminal(LlmWireTerminal.ProviderFailed(failure)) =>
                     let expected: ?Int64 = if (headers.isEmpty()) { None } else { Some(2000) }
                     @Expect(failure.retryAfterMillis, expected)
@@ -3090,14 +3090,14 @@ class Llm4CjV02Tests {
         flushResponsesMessage(emptyInput, LlmWireRole.User, nonEmpty)
         @Expect(emptyInput.items.size, 1)
 
-        let chat = openAiChatCodec(openAiChatModelProfile("gpt"))
-        let duplicateDone = chat.newStreamDecoder()
+        let chat = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("gpt"))))
+        let duplicateDone = testWireValue(chat.newStreamDecoder())
         let _ = duplicateDone.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
         let _ = duplicateDone.push(event("[DONE]"))
         @Expect(duplicateDone.push(event("[DONE]")).events.size, 0)
         expectLlmError("llm.stream_event_after_terminal", { => let _ = duplicateDone.push(event("{\"choices\":[]}")) })
 
-        let terminalThenCancel = chat.newStreamDecoder()
+        let terminalThenCancel = testWireValue(chat.newStreamDecoder())
         let _ = terminalThenCancel.push(event("{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"))
         let terminal = terminalThenCancel.push(event("[DONE]")).terminal.getOrThrow()
         match (terminalThenCancel.cancel()) {
@@ -3119,7 +3119,7 @@ class Llm4CjV02Tests {
     }
     @TestCase
     func t074TerminalEvidenceDistinguishesTruncatedStreams() {
-        let truncated = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let truncated = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = truncated.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"x\"}}"))
         let _ = truncated.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call-7\",\"name\":\"lookup\",\"input\":{}}}"))
         let _ = truncated.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"q\\\":\"}}"))
@@ -3137,7 +3137,7 @@ class Llm4CjV02Tests {
             @Expect(diagnostic.contains("\"tool_input_fragment_bytes\":"), true)
         }
 
-        let bare = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let bare = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         try {
             let _ = bare.finishTransport()
             @Fail("bare transport EOF must fail")
@@ -3148,7 +3148,7 @@ class Llm4CjV02Tests {
             @Expect(diagnostic.contains("\"open_content_block_count\":0"), true)
         }
 
-        let malformed = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let malformed = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         beginMessages(malformed)
         let _ = malformed.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call-9\",\"name\":\"run\",\"input\":{}}}"))
         let _ = malformed.push(event("{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"q\\\":1\"}}"))
@@ -3161,7 +3161,7 @@ class Llm4CjV02Tests {
             @Expect(error.code, "llm.tool_arguments_not_executable")
             @Expect(error.toolCallId, "call-9")
         }
-        let openText = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder()
+        let openText = testWireValue(LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect()).newStreamDecoder())
         let _ = openText.push(event("{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"x\"}}"))
         let _ = openText.push(event("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"done\"}}"))
         let _ = openText.push(event("{\"type\":\"content_block_stop\",\"index\":0}"))

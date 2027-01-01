@@ -292,7 +292,11 @@ public class LlmWireNativeReplayBlock {
         this.inspectionNodes = inspectionNodes
     }
 
-    public static func restore(snapshot: String): LlmWireNativeReplayBlock {
+    public static func restore(snapshot: String): LlmWireResult<LlmWireNativeReplayBlock> {
+        wireResult({ => restoreSnapshot(snapshot) })
+    }
+
+    private static func restoreSnapshot(snapshot: String): LlmWireNativeReplayBlock {
         let root = wireObject(parseWireJson(snapshot), "native replay snapshot")
         let complete = wireRequiredField(root, "complete")
         if (complete.wireKind != WireJsonKind.Boolean || !complete.bool) { throw LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.native_replay_incomplete", "only complete native state can be restored for replay") }
@@ -308,7 +312,11 @@ public class LlmWireNativeReplayBlock {
     func payload(): JsonNode { parseWireJson(canonicalReplayJson) }
     func inspectionBytes(): Int64 { canonicalReplayJson.size }
     func chargeInspection(checks: RequestCheckSink): Unit { checks.charge(count: inspectionNodes, bytes: canonicalReplayJson.size) }
-    public func snapshot(): String {
+    public func snapshot(): LlmWireResult<String> {
+        wireResult({ => writeBoundedWireJson(snapshotNode()) })
+    }
+
+    func snapshotNode(): JsonNode {
         let root = wireJsonObject([
             WireJsonField("protocol", wireJsonString(protocolName(protocol))), WireJsonField("dialect_id", wireJsonString(dialectId)),
             WireJsonField("native_type", wireJsonString(nativeType)), WireJsonField("schema_version", wireJsonNumber(schemaVersion.toString())),
@@ -318,7 +326,7 @@ public class LlmWireNativeReplayBlock {
         ])
         match (modelConstraint) { case Some(value) => root.put("model_constraint", wireJsonString(value)); case None => () }
         match (displayReasoning) { case Some(value) => root.put("display_reasoning", wireJsonString(value)); case None => () }
-        root.stringify()
+        root
     }
 }
 
@@ -591,8 +599,7 @@ public class LlmWireChoice {
     }
     public prop messageSpans: Array<LlmWireAssistantMessageSpan> { get() { copyValues(messageSpansValue) } }
     public func toContinuationInput(): LlmWireResult<Array<LlmWireMessage>> {
-        try { LlmWireResult.Ok(projectContinuationBlocks(blocks, messageSpans: messageSpansValue)) }
-        catch (error: LlmWireError) { LlmWireResult.Err(error) }
+        wireResult({ => projectContinuationBlocks(blocks, messageSpans: messageSpansValue) })
     }
 }
 
@@ -617,11 +624,11 @@ public class LlmWireReply {
         this.usage = usage
         this.rawStopReason = rawStopReason
     }
-    public func toContinuationInput(): Array<LlmWireMessage> {
+    public func toContinuationInput(): LlmWireResult<Array<LlmWireMessage>> {
         if (choices.size != 1) {
-            throw LlmWireError(LlmWireErrorKind.InvalidState, "llm.continuation_choice_required", "multi-choice replies require an explicit choice")
+            return LlmWireResult.Err(LlmWireError(LlmWireErrorKind.InvalidState, "llm.continuation_choice_required", "multi-choice replies require an explicit choice"))
         }
-        projectContinuationBlocks(choices[0].blocks, messageSpans: choices[0].messageSpans)
+        choices[0].toContinuationInput()
     }
     public func toContinuationInput(choiceIndex: Int64): LlmWireResult<Array<LlmWireMessage>> {
         for (choice in choices where choice.index == choiceIndex) { return choice.toContinuationInput() }

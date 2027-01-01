@@ -4,14 +4,14 @@
 
 `LlmWireRequestBuilder` 由 codec 创建。它保存 codec 与 model profile 的绑定，先设置 initial context 或 transcript，再 append 输入项，在 `build()` 时执行 dialect、capability 与时序会话的完整校验。没有独立可写的 messages/instructions/tools/currentTools。动态映射与 endpoint 准入见[有序 transcript](ordered-transcript.md)。
 
-固定响应以 `LlmWireOutputBlock` 表示 provider 输出，避免把只允许出现在请求历史中的 ToolResult、Image 等输入块放进 reply。返回值仍是 `LlmWireResponseState`：
+固定响应以 `LlmWireOutputBlock` 表示 provider 输出，避免把只允许出现在请求历史中的 ToolResult、Image 等输入块放进 reply。先匹配 `LlmWireResult.Ok`，再处理其中的 `LlmWireResponseState`：
 
 - `Pending`：provider 仍处于 queued 或 in-progress；
 - `Terminal(Completed)`：协议已完成，并且所有返回语义可安全表示；每个 choice 独立记录 Completed、Incomplete 或 Refused；
 - `Terminal(ProviderFailed)`：provider 错误或资源失败，保留已观测 usage；
 - `Terminal(Cancelled)`：取消终态，保留已观测 usage。
 
-provider 的合法错误响应属于 wire outcome，不会伪装成 JSON 或 transport exception。格式错误、错误字段类型和溢出才抛出 `LlmWireError`。
+provider 的合法错误响应属于 wire outcome，不会伪装成 JSON 或 transport exception。格式错误、错误字段类型和溢出通过 `LlmWireResult.Err(error)` 返回。
 
 固定响应会保留 Responses 的 URL/file annotations、output phase 和 token logprobs，也会保留 Chat 的 text/refusal logprobs，以及 Messages citations、结构化 refusal details、service tier 与 server-tool usage。已知类型缺少必需字段属于 `InvalidWire`；仍未建模的合法 annotation、citation 或 streamed metadata 返回 `Unsupported`，不会删掉字段后返回 `Succeeded`。Chat tool call 只接受明确的 `type: "function"`；其他合法 tool 类型返回 `Unsupported`，缺失 discriminator 属于 `InvalidWire`。
 
@@ -29,4 +29,4 @@ conversation 只接受可发送的 canonical history：assistant tool call 之�
 
 Chat 固定响应保留所有 choice，并要求 index 从 0 连续排列。每个 `LlmWireChoice` 独立记录 `Completed`、`Incomplete` 或 `Refused` outcome。多 choice reply 必须调用 `toContinuationInput(choiceIndex)` 显式选择分支；无参数 projection 会以 `llm.continuation_choice_required` 拒绝含糊选择。
 
-`LlmWireReply.toContinuationInput()` 只投影可安全继续发送的 text、完整 tool call 和 native replay block。`InvalidJson`、`InvalidShape` 或 `Partial` tool arguments 会明确失败；存在 display reasoning、refusal 或未知诊断 block 时也会以 `llm.continuation_projection_lossy` 失败，绝不静默丢弃语义。如果删除较早的不可回放 block 会改变后续 `NativeReplay.blockOrder`，projection 会以 `llm.native_replay_projection_order_invalid` 失败，而不是生成下一次请求必然拒绝的历史。带 choice index 的版本返回 `LlmWireResult<Array<LlmWireMessage>>`，让选择错误保持在稳定错误通道中。Responses encoder只聚合相邻普通 content，native item 与 message 的相对顺序保持不变。
+`LlmWireReply.toContinuationInput()` 与显式 choice 重载均返回 `LlmWireResult<Array<LlmWireMessage>>`，只投影可安全继续发送的 text、完整 tool call 和 native replay block。`InvalidJson`、`InvalidShape` 或 `Partial` tool arguments 会明确失败；存在 display reasoning、refusal 或未知诊断 block 时也会以 `llm.continuation_projection_lossy` 失败，绝不静默丢弃语义。如果删除较早的不可回放 block 会改变后续 `NativeReplay.blockOrder`，projection 会以 `llm.native_replay_projection_order_invalid` 失败，而不是生成下一次请求必然拒绝的历史。带 choice index 的版本返回 `LlmWireResult<Array<LlmWireMessage>>`，让选择错误保持在稳定错误通道中。Responses encoder只聚合相邻普通 content，native item 与 message 的相对顺序保持不变。

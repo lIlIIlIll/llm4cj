@@ -7,9 +7,14 @@ let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(
     lifetimes: [LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour],
     explicitBreakpoints: true
 ))
-let codec = anthropicMessagesCodec(anthropicMessagesModelProfile(
-    "your-model", capabilities: capabilities
-))
+let profile = match (anthropicMessagesModelProfile("your-model", capabilities: capabilities)) {
+    case LlmWireResult.Ok(value) => value
+    case LlmWireResult.Err(error) => return LlmWireResult.Err(error)
+}
+let codec = match (anthropicMessagesCodec(profile)) {
+    case LlmWireResult.Ok(value) => value
+    case LlmWireResult.Err(error) => return LlmWireResult.Err(error)
+}
 let transcript = LlmWireTranscript(
     LlmWireInitialContext(instructions: [
         LlmWireInstruction(LlmWireInstructionRole.System, "Stable instructions")
@@ -25,7 +30,10 @@ let transcript = LlmWireTranscript(
     ]
 )
 let request = LlmWireRequest("your-model", transcript, maxOutputTokens: Some(256))
-let prepared = codec.encodeRequest(request)
+let prepared = match (codec.encodeRequest(request)) {
+    case LlmWireResult.Ok(value) => value
+    case LlmWireResult.Err(error) => return LlmWireResult.Err(error)
+}
 ~~~
 
 这里的 system block 写入 cache_control: {"type":"ephemeral","ttl":"1h"}，第一条用户文本写入默认显式 5m marker；当前问题保持在断点之后。显式断点不要求启用顶层 PromptCache.Automatic。

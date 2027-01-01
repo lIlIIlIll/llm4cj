@@ -7,4 +7,4 @@ version = "0.3.0"
 output-type = "executable"
 
 [dependencies]
-llm4cj = { git = "https://github.com/lIlIIlIll/llm4cj.git", tag = "v0.3.0-rc1" }
+llm4cj = { path = "../.." }

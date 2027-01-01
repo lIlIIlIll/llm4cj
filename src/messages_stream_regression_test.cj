@@ -10,8 +10,8 @@ class MessagesStreamRegressionTests {
         for (dialect in [anthropicMessagesDialect(), deepSeekMessagesDialect()]) {
             let codec = LlmWireCodec(LlmWireProtocol.Messages, dialect)
             for (name in ["message_stop", "message", "error"]) {
-                let decoder = codec.newStreamDecoder()
-                let _ = streamRegressionValue(decoder.push("event: " + name + "\r"))
+                let decoder = testWireValue(codec.newStreamDecoder())
+                let _ = testWireValue(decoder.push("event: " + name + "\r"))
                 match (decoder.push("\ndata: {\"type\":\"ping\"}\r\n\r\n")) {
                     case LlmWireResult.Err(error) =>
                         @Expect(error.kind, LlmWireErrorKind.InvalidWire)
@@ -24,7 +24,7 @@ class MessagesStreamRegressionTests {
                 }
             }
             for (payload in ["", "[DONE]"]) {
-                let decoder = codec.newStreamDecoder()
+                let decoder = testWireValue(codec.newStreamDecoder())
                 match (decoder.push("event: message_stop\ndata: " + payload + "\n\n")) {
                     case LlmWireResult.Err(error) => @Expect(error.code, "llm.json_invalid")
                     case _ => @Fail("named Messages event requires a JSON payload")
@@ -70,11 +70,11 @@ class MessagesStreamRegressionTests {
                     let fixed = streamRegressionFixedError(codec, "{\"content\":[],\"stop_reason\":\"end_turn\"," + misplaced + "}")
                     @Expect(fixed.code, "llm.messages_usage_field_unsupported"); @Expect(fixed.kind, LlmWireErrorKind.Unsupported)
                     @Expect(fixed.diagnosticJson.isSome(), true)
-                    let start = streamRegressionError(codec.newStreamDecoder().push(("data: {\"type\":\"message_start\",\"message\":{" + misplaced + "}}\n\n").toArray()))
+                    let start = streamRegressionError(testWireValue(codec.newStreamDecoder()).push(("data: {\"type\":\"message_start\",\"message\":{" + misplaced + "}}\n\n").toArray()))
                     @Expect(start.code, fixed.code); @Expect(start.kind, fixed.kind); @Expect(start.usage.isNone(), true)
-                    let outerStart = streamRegressionError(codec.newStreamDecoder().push(("data: {\"type\":\"message_start\",\"service_tier\":" + value + ",\"message\":{\"id\":\"m\"" + usage + "}}\n\n").toArray()))
+                    let outerStart = streamRegressionError(testWireValue(codec.newStreamDecoder()).push(("data: {\"type\":\"message_start\",\"service_tier\":" + value + ",\"message\":{\"id\":\"m\"" + usage + "}}\n\n").toArray()))
                     @Expect(outerStart.code, fixed.code); @Expect(outerStart.kind, fixed.kind); @Expect(outerStart.usage.isNone(), true)
-                    let decoder = codec.newStreamDecoder()
+                    let decoder = testWireValue(codec.newStreamDecoder())
                     let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1,\"service_tier\":\"standard\"}}}")
                     let delta = streamRegressionError(decoder.push(("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}," + misplaced + "}\n\n").toArray()))
                     @Expect(delta.code, fixed.code); @Expect(delta.kind, fixed.kind)
@@ -89,7 +89,7 @@ class MessagesStreamRegressionTests {
     func messagesStartServiceTierCannotExceedRetainedBudget() {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         for (tier in ["abcde", "ééa"]) {
-            let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4))
+            let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4)))
             let result = decoder.push(("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"service_tier\":\"" + tier + "\",\"input_tokens\":10}}}\n\n").toArray())
             match (result) {
                 case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_retained_state_too_large"); @Expect(error.kind, LlmWireErrorKind.LimitExceeded); @Expect(error.usage.isNone(), true)
@@ -106,7 +106,7 @@ class MessagesStreamRegressionTests {
     func messagesDeltaServiceTierCannotExceedRetainedBudget() {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         for (tier in ["abcde", "ééa"]) {
-            let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4))
+            let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4)))
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"usage\":{\"service_tier\":\"ok\",\"input_tokens\":10}}}")
             match (decoder.push(("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"service_tier\":\"" + tier + "\",\"output_tokens\":1}}\n\n").toArray())) {
                 case LlmWireResult.Err(error) =>
@@ -125,7 +125,7 @@ class MessagesStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         for (startTier in [false, true]) {
             for (tier in ["abcd", "éé"]) {
-                let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 5))
+                let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 5)))
                 let initialTier = if (startTier) { ",\"service_tier\":\"" + tier + "\"" } else { "" }
                 let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":1" + initialTier + "}}}")
                 let deltaTier = if (startTier) { "" } else { ",\"service_tier\":\"" + tier + "\"" }
@@ -134,7 +134,7 @@ class MessagesStreamRegressionTests {
                 let fixed = streamRegressionFixed(codec, "{\"id\":\"m\",\"content\":[],\"stop_reason\":\"end_turn\",\"usage\":{\"service_tier\":\"" + tier + "\",\"input_tokens\":1,\"output_tokens\":1}}")
                 streamRegressionUsageEqual(reply.usage, fixed.usage)
                 @Expect(reply.usage.serviceTier, Some(tier))
-                let overflow = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 5))
+                let overflow = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 5)))
                 let _ = streamRegressionPush(overflow, "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":1}}}")
                 let error = streamRegressionError(overflow.push(("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"service_tier\":\"" + tier + "a\",\"output_tokens\":1}}\n\n").toArray()))
                 @Expect(error.code, "llm.stream_retained_state_too_large")
@@ -149,7 +149,7 @@ class MessagesStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         let expected = streamRegressionFixed(codec, "{\"content\":[],\"stop_reason\":\"end_turn\",\"usage\":{\"service_tier\":\"abcd\",\"input_tokens\":10,\"output_tokens\":6}}").usage
         for (overBudget in [false, true]) {
-            let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4))
+            let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4)))
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"usage\":{\"service_tier\":\"abcd\",\"input_tokens\":10,\"output_tokens\":0}}}")
             for ((tier, output) in [("abcd", 1), ("abcd", 2), ("wxyz", 3), ("a", 4), ("", 5), ("abcd", 6)]) {
                 let update = streamRegressionPush(decoder, "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"service_tier\":\"" + tier + "\",\"output_tokens\":" + output.toString() + "}}")
@@ -172,7 +172,7 @@ class MessagesStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         let expected = streamRegressionFixed(codec, "{\"content\":[],\"stop_reason\":\"end_turn\",\"usage\":{\"service_tier\":\"abcd\",\"input_tokens\":10,\"output_tokens\":3}}").usage
         for ((tier, input, code) in [("\"abcde\"", "9", "llm.usage_decreased"), ("\"abcde\"", "-1", "llm.usage_negative"), ("1", "11", "llm.field_type_invalid")]) {
-            let decoder = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4))
+            let decoder = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxRetainedStateBytes: 4)))
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"usage\":{\"service_tier\":\"abcd\",\"input_tokens\":10,\"output_tokens\":1}}}")
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}")
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_delta\",\"delta\":{},\"usage\":{\"service_tier\":null,\"output_tokens\":3}}")
@@ -192,7 +192,7 @@ class MessagesStreamRegressionTests {
         @Expect(fixed.usage.webSearchRequests, Some(2)); @Expect(fixed.usage.webFetchRequests, Some(1))
         @Expect(fixed.usage.reasoningTokens.isNone(), true); @Expect(fixed.usage.totalTokens.isNone(), true)
         for (ending in ["stop", "cancel", "error", "eof"]) {
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"fixture\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}")
             let update = streamRegressionPush(decoder, "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":" + finalUsage + "}")
             var observed = 0
@@ -201,7 +201,7 @@ class MessagesStreamRegressionTests {
             let _ = streamRegressionPush(decoder, "{\"type\":\"message_delta\",\"delta\":{},\"usage\":{\"output_tokens\":2}}")
             match (ending) {
                 case "stop" => streamRegressionUsageEqual(streamRegressionReply(streamRegressionPush(decoder, "{\"type\":\"message_stop\"}").terminal.getOrThrow()).usage, fixed.usage)
-                case "cancel" => match (streamRegressionValue(decoder.cancel())) { case LlmWireTerminal.Cancelled(value) => streamRegressionUsageEqual(value.usage.getOrThrow(), fixed.usage); case _ => @Fail("expected cancellation") }
+                case "cancel" => match (testWireValue(decoder.cancel())) { case LlmWireTerminal.Cancelled(value) => streamRegressionUsageEqual(value.usage.getOrThrow(), fixed.usage); case _ => @Fail("expected cancellation") }
                 case "error" => match (streamRegressionPush(decoder, "{\"type\":\"error\",\"error\":{\"message\":\"failed\",\"type\":\"api_error\"}}").terminal.getOrThrow()) { case LlmWireTerminal.ProviderFailed(value) => streamRegressionUsageEqual(value.usage.getOrThrow(), fixed.usage); case _ => @Fail("expected provider failure") }
                 case _ => streamRegressionUsageEqual(streamRegressionError(decoder.finish()).usage.getOrThrow(), fixed.usage)
             }
@@ -213,7 +213,7 @@ class MessagesStreamRegressionTests {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         for (field in ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "web_search_requests", "web_fetch_requests"]) {
             for (number in ["-1", "0"]) {
-                let decoder = codec.newStreamDecoder()
+                let decoder = testWireValue(codec.newStreamDecoder())
                 let before = "{\"input_tokens\":1,\"output_tokens\":1,\"cache_read_input_tokens\":1,\"cache_creation_input_tokens\":1,\"server_tool_use\":{\"web_search_requests\":1,\"web_fetch_requests\":1}}"
                 let _ = streamRegressionPush(decoder, "{\"type\":\"message_start\",\"message\":{\"usage\":" + before + "}}")
                 let counter = "\"" + field + "\":" + number

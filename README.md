@@ -14,11 +14,11 @@
 
 ## 快速开始
 
-候选版 `v0.3.0-rc1` 要求 Cangjie `>= 1.1.0`，包含[相对 v0.2 的不兼容变更](docs/migrating-from-v0.2.md)。`LlmWireJson` 已切换到随包分发的 [Oros JSON](https://github.com/lIlIIlIll/oros/tree/80f3672163febec4314ac1713a42d0351e4343a3/src/core/src/json)，无需另装 JSON 库。试用时固定 Git 标签：
+`v0.3.0` 开发版要求 Cangjie `>= 1.1.0`，包含[相对 v0.2 的不兼容变更](docs/migrating-from-v0.2.md)。`LlmWireJson` 已切换到随包分发的 [Oros JSON](https://github.com/lIlIIlIll/oros/tree/80f3672163febec4314ac1713a42d0351e4343a3/src/core/src/json)，无需另装 JSON 库。本示例使用 RC1 之后的 `LlmWireResult` 接口，请使用相邻源码目录；[RC1 示例](https://github.com/lIlIIlIll/llm4cj/tree/v0.3.0-rc1) 仅适用于旧接口：
 
 ```toml
 [dependencies]
-llm4cj = { git = "https://github.com/lIlIIlIll/llm4cj.git", tag = "v0.3.0-rc1" }
+llm4cj = { path = "../llm4cj" }
 ```
 
 下面的完整程序完全离线。它从推荐的 Responses dialect 开始，编码请求、解码成功终态并打印文本。
@@ -34,12 +34,23 @@ func messageItems(messages: Array<LlmWireMessage>): Array<LlmWireInputItem> {
 }
 
 main(): Int64 {
-    let codec = openAiResponsesCodec(openAiResponsesModelProfile("demo-model"))
+    let profile = match (openAiResponsesModelProfile("demo-model")) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let codec = match (openAiResponsesCodec(profile)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
     let request = LlmWireRequest("demo-model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(
             LlmWireRole.User,
             [LlmWireBlock.Text(LlmWireTextBlock("你好"))]
         )])))
-    let payload = match (codec.encodeRequest(request).materialize()) {
+    let prepared = match (codec.encodeRequest(request)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let payload = match (prepared.materialize()) {
         case LlmWireResult.Ok(value) => value
         case LlmWireResult.Err(_) => return 1
     }

@@ -40,9 +40,9 @@ func branchProbeCodec(name: String, fixture: LlmWireJson): LlmWireCodec {
         profile.field("dialect").getOrThrow().stringValue().getOrThrow(), endpoint, 1, updates,
         fixture.field("source").getOrThrow().stringValue().getOrThrow(), "2026-10-01")
     match (name) {
-        case "openai-responses" => openAiResponsesCodec(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
-        case "anthropic-messages" => anthropicMessagesCodec(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
-        case _ => kimiChatCodec(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))
+        case "openai-responses" => probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
+        case "anthropic-messages" => probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
+        case _ => probeValue(kimiChatCodec(probeValue(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(proof)))))
     }
 }
 
@@ -59,7 +59,7 @@ func inspectTranscriptBranches(path: String): Int64 {
         let continued = probeValue(prefix.appendContinuation(LlmWireReply(blocks: [LlmWireOutputBlock.Text(LlmWireTextBlock("branch continuation"))])))
         let plans = ArrayList<LlmWireJson>(); let restored = ArrayList<LlmWireJson>()
         for (transcript in [source, prefix, continued]) {
-            plans.add(materializedJson(probeValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32))).materialize())))
+            plans.add(materializedJson(probeValue(probeValue(codec.encodeRequest(LlmWireRequest(model, transcript, maxOutputTokens: Some(32)))).materialize())))
             let snapshot = probeValue(transcript.snapshot()); let value = probeValue(LlmWireTranscript.restore(snapshot))
             restored.add(LlmWireJson.boolean(probeValue(probeValue(value.forkAt(value.items.size)).snapshot()) == snapshot))
         }

@@ -1,0 +1,217 @@
+--- a/model_adapters/src/adapters.cj
++++ b/model_adapters/src/adapters.cj
+@@ -797,6 +797,9 @@
+         case LlmWireEvent.TextDelta(text, _) => events(domain.ModelEvent.TextDelta(text))
+         case LlmWireEvent.ReasoningDelta(text, _) => events(domain.ModelEvent.ReasoningDelta(text))
+         case LlmWireEvent.RefusalDelta(text, _) => events(domain.ModelEvent.TextDelta(text))
++        case LlmWireEvent.AudioIdObserved(_, _) | LlmWireEvent.AudioDataDelta(_, _) |
++            LlmWireEvent.AudioTranscriptDelta(_, _) | LlmWireEvent.AudioExpiryObserved(_, _) =>
++            throw LlmWireError(LlmWireErrorKind.Unsupported, "model.output_rejected", "audio output is not supported by this adapter")
+         case LlmWireEvent.CitationAdded(_, _) => ()
+         case LlmWireEvent.RefusalObserved(_) => ()
+         case LlmWireEvent.ToolCallStarted(identity) =>
+@@ -885,6 +888,7 @@
+ 
+ func streamBlockKindName(value: LlmWireStreamBlockKind): String {
+     match (value) {
++        case LlmWireStreamBlockKind.Audio => "audio"
+         case LlmWireStreamBlockKind.Text => "text"
+         case LlmWireStreamBlockKind.Reasoning => "reasoning"
+         case LlmWireStreamBlockKind.Refusal => "refusal"
+@@ -911,7 +915,7 @@
+     private var failed: Bool = false
+ 
+     init(codec: LlmWireCodec, protocol: ProviderProtocol, events: domain.ModelEventSink) {
+-        this.decoder = codec.newStreamDecoder()
++        this.decoder = requireWireValue(codec.newStreamDecoder())
+         this.protocol = protocol
+         this.events = events
+     }
+@@ -3181,7 +3185,7 @@
+     dialect: ProviderDialect
+ ): LlmWireNativeReplayBlock {
+     try {
+-        LlmWireNativeReplayBlock.restore(state.payload)
++        requireWireValue(LlmWireNativeReplayBlock.restore(state.payload))
+     } catch (error: Exception) {
+         let legacyPayload = parseUnifiedJson(state.payload)
+         if (resemblesNativeReplayEnvelope(legacyPayload)) { throw error }
+@@ -3191,7 +3195,7 @@
+                 "legacy native replay protocol does not match configured provider dialect"
+             )
+         }
+-        LlmWireNativeReplayBlock.restore(jsonObject([
++        requireWireValue(LlmWireNativeReplayBlock.restore(jsonObject([
+             JsonObjectEntry("protocol", jsonString(protocol)),
+             JsonObjectEntry("dialect_id", jsonString(legacyReplayDialectId(dialect))),
+             JsonObjectEntry("native_type", jsonString(state.itemId)),
+@@ -3201,7 +3205,7 @@
+             JsonObjectEntry("block_order", jsonNumber("0")),
+             JsonObjectEntry("complete", jsonBool(true)),
+             JsonObjectEntry("payload", legacyPayload)
+-        ]).stringify())
++        ]).stringify()))
+     }
+ }
+ 
+@@ -3598,6 +3602,10 @@
+     )
+ }
+ 
++func requireWireValue<T>(result: LlmWireResult<T>): T {
++    match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }
++}
++
+ func codecForDialect(
+     dialect: ProviderDialect,
+     model: String,
+@@ -3606,35 +3614,35 @@
+ ): LlmWireCodec {
+     match (dialect) {
+         case ProviderDialect.AnthropicMessages | ProviderDialect.GenericMessages =>
+-            anthropicMessagesCodec(anthropicMessagesModelProfile(
++            requireWireValue(anthropicMessagesCodec(requireWireValue(anthropicMessagesModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+         case ProviderDialect.DeepSeekMessages =>
+-            deepSeekMessagesCodec(deepSeekMessagesModelProfile(
++            requireWireValue(deepSeekMessagesCodec(requireWireValue(deepSeekMessagesModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+         case ProviderDialect.DeepSeekResponses =>
+-            deepSeekResponsesCodec(deepSeekResponsesModelProfile(
++            requireWireValue(deepSeekResponsesCodec(requireWireValue(deepSeekResponsesModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+         case ProviderDialect.OpenAiResponses =>
+-            openAiResponsesCodec(openAiResponsesModelProfile(
++            requireWireValue(openAiResponsesCodec(requireWireValue(openAiResponsesModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+         case ProviderDialect.OpenAiChat | ProviderDialect.GenericChat =>
+-            openAiChatCodec(openAiChatModelProfile(
++            requireWireValue(openAiChatCodec(requireWireValue(openAiChatModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+         case ProviderDialect.DeepSeekChat =>
+-            deepSeekChatCodec(deepSeekChatModelProfile(
++            requireWireValue(deepSeekChatCodec(requireWireValue(deepSeekChatModelProfile(
+                 model,
+                 capabilities: capabilities
+-            ), provider: provider)
++            )), provider: provider))
+     }
+ }
+ 
+@@ -3685,10 +3693,10 @@
+         }
+     }
+     let wire = toLlmWireRequest(request, selectedDialect, providerId)
+-    let materialized = match (codec.encodeRequest(
++    let materialized = match (requireWireValue(codec.encodeRequest(
+         wire,
+         streaming: request.streaming
+-    ).materialize(resolver: Some(ProviderRequirementResolver(fastMode)))) {
++    )).materialize(resolver: Some(ProviderRequirementResolver(fastMode)))) {
+         case LlmWireResult.Ok(value) => value
+         case LlmWireResult.Err(error) => throw error
+     }
+@@ -4116,6 +4124,8 @@
+     }
+     for (block in reply.blocks) {
+         match (block) {
++            case LlmWireOutputBlock.Audio(_) =>
++                throw LlmWireError(LlmWireErrorKind.Unsupported, "model.output_rejected", "audio output is not supported by this adapter")
+             case LlmWireOutputBlock.Text(value) => blocks.add(domain.ModelBlock(
+                 domain.ModelBlockKind.Text,
+                 text: value.text
+@@ -4156,6 +4166,8 @@
+                 // but never promote partial or invalid JSON into an
+                 // executable domain tool call. A valid scalar/array is kept
+                 // as data so tool_runtime owns the shape diagnostic.
++                case LlmWireToolArguments.Text(_) | LlmWireToolArguments.PartialText(_) =>
++                    throw LlmWireError(LlmWireErrorKind.Unsupported, "model.output_rejected", "custom tool input is not supported by this adapter")
+                 case LlmWireToolArguments.InvalidJson(_) |
+                     LlmWireToolArguments.Partial(_) => throw LlmWireError(
+                         LlmWireErrorKind.InvalidWire,
+@@ -4177,7 +4189,7 @@
+                 opaqueState: Some(domain.OpaqueProviderState(
+                     providerId,
+                     providerProtocolName(protocol),
+-                    value.snapshot(),
++                    requireWireValue(value.snapshot()),
+                     itemId: value.nativeType,
+                     replayRequired: true
+                 ))
+@@ -4324,7 +4336,7 @@
+         providerId,
+         llmWireCapabilities(defaultProviderCapabilities())
+     )
+-    completedWireReply(codec.decodeResponse(source))
++    completedWireReply(requireWireValue(codec.decodeResponse(source)))
+ }
+ 
+ func completedWireReply(value: LlmWireResponseState): LlmWireReply {
+@@ -4374,7 +4386,7 @@
+         provider.provider,
+         llmWireCapabilities(provider.capabilities)
+     )
+-    let decoder = codec.newStreamDecoder()
++    let decoder = requireWireValue(codec.newStreamDecoder())
+     let toolCallIds = HashMap<String, String>()
+     var pushedTerminal: ?LlmWireTerminal = None
+     // The transport callbacks normally deliver one SSE line at a time, but
+--- a/model_adapters/src/adapters_test.cj
++++ b/model_adapters/src/adapters_test.cj
+@@ -348,7 +348,7 @@
+     @TestCase
+     func streamSinkExceptionsDoNotEscapeProjection(): Unit {
+         let projection = ProviderStreamProjection(
+-            openAiChatCodec(openAiChatModelProfile("fixture"), provider: "fixture"),
++            requireWireValue(openAiChatCodec(requireWireValue(openAiChatModelProfile("fixture")), provider: "fixture")),
+             ProviderProtocol.Completions,
+             {_ => throw IllegalStateException("sink failed")}
+         )
+--- a/model_adapters/src/transcript_exchange.cj
++++ b/model_adapters/src/transcript_exchange.cj
+@@ -30,7 +30,7 @@
+             throw LlmWireError(LlmWireErrorKind.InvalidRequest,
+                 "llm.model_profile_mismatch", "transcript exchange codec must match the selected model, protocol and endpoint")
+         }
+-        let materialized = match (codec.encodeRequest(request, streaming: streaming).materialize(
++        let materialized = match (requireWireValue(codec.encodeRequest(request, streaming: streaming)).materialize(
+             resolver: Some(ProviderRequirementResolver(provider.messagesFastMode))
+         )) {
+             case LlmWireResult.Ok(value) => value
+@@ -50,7 +50,7 @@
+         var observed: ?LlmWireUsage = None
+         try {
+             let terminal = if (streaming) {
+-                let decoder = codec.newStreamDecoder()
++                let decoder = requireWireValue(codec.newStreamDecoder())
+                 let toolCallIds = HashMap<String, String>()
+                 let line = ArrayList<Byte>()
+                 // Retained transport bodies use the same bounded per-line
+--- a/model_adapters/src/transcript_exchange_test.cj
++++ b/model_adapters/src/transcript_exchange_test.cj
+@@ -27,8 +27,8 @@
+         "fixture.responses.ordered", "fixture-model", "openai.responses.v1", endpoint, 1,
+         LlmWireContextUpdateCapabilities(toolDeclaration: true), "offline fixture", "2026-10-01"
+     )) } else { None }
+-    openAiResponsesCodec(openAiResponsesModelProfile("fixture-model", endpoint: endpoint,
+-        capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)), endpointProfile: profile))
++    requireWireValue(openAiResponsesCodec(requireWireValue(openAiResponsesModelProfile("fixture-model", endpoint: endpoint,
++        capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)), endpointProfile: profile))))
+ }
+ func exchangeJson(source: String): LlmWireJson {
+     match (LlmWireJson.parse(source)) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }

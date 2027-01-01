@@ -1,10 +1,10 @@
 # 安装与首个程序
 
-在 `cjpm.toml` 里固定候选版 `v0.3.0-rc1` 的 Git 标签。包内的数字版本 `0.3.0` 不代表正式版已发布。
+本示例使用 `v0.3.0-rc1` 之后的 Result 接口。在相邻的应用目录中编辑 `cjpm.toml`，指向本地源码。使用 RC1 的应用请先阅读[迁移说明](migrating-from-v0.2.md)。
 
 ```toml
 [dependencies]
-llm4cj = { git = "https://github.com/lIlIIlIll/llm4cj.git", tag = "v0.3.0-rc1" }
+llm4cj = { path = "../llm4cj" }
 ```
 
 下面是离线、确定性的完整程序，也是 release external-consumer gate 使用的源码。
@@ -20,12 +20,23 @@ func messageItems(messages: Array<LlmWireMessage>): Array<LlmWireInputItem> {
 }
 
 main(): Int64 {
-    let codec = openAiResponsesCodec(openAiResponsesModelProfile("demo-model"))
+    let profile = match (openAiResponsesModelProfile("demo-model")) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let codec = match (openAiResponsesCodec(profile)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
     let request = LlmWireRequest("demo-model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(
             LlmWireRole.User,
             [LlmWireBlock.Text(LlmWireTextBlock("你好"))]
         )])))
-    let payload = match (codec.encodeRequest(request).materialize()) {
+    let prepared = match (codec.encodeRequest(request)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let payload = match (prepared.materialize()) {
         case LlmWireResult.Ok(value) => value
         case LlmWireResult.Err(_) => return 1
     }

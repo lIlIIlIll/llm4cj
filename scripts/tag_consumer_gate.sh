@@ -21,15 +21,7 @@ experimental_consumer_root=$(mktemp -d -t llm4cj-experimental-tag-consumer.XXXXX
 transcript_consumer_root=$(mktemp -d -t llm4cj-transcript-tag-consumer.XXXXXX)
 trap 'rm -rf -- "$consumer_root" "$experimental_consumer_root" "$transcript_consumer_root"' EXIT
 cp -a "$root/support/external_consumer/." "$consumer_root/"
-python3 - "$consumer_root/cjpm.toml" "$tag" <<'PY'
-import pathlib, re, sys
-path, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'(llm4cj = \{ git = "[^"]+", tag = ")[^"]+(" \})', rf'\g<1>{tag}\2', text)
-if count != 1:
-    raise SystemExit("external consumer tag dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$consumer_root/cjpm.toml" tag "$tag"
 
 python3 "$root/scripts/consumer_compile.py" "$consumer_root" bash -euo pipefail -s -- "$candidate" "$tag" <<'SH'
   candidate=$1
@@ -50,15 +42,7 @@ python3 "$root/scripts/consumer_compile.py" "$consumer_root" bash -euo pipefail 
 SH
 
 cp -a "$root/support/experimental_consumer/." "$experimental_consumer_root/"
-python3 - "$experimental_consumer_root/cjpm.toml" "$tag" <<'PY'
-import pathlib, re, sys
-path, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'(llm4cj = \{ git = "[^"]+", tag = ")[^"]+(" \})', rf'\g<1>{tag}\2', text)
-if count != 1:
-    raise SystemExit("experimental consumer tag dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$experimental_consumer_root/cjpm.toml" tag "$tag"
 python3 "$root/scripts/consumer_compile.py" "$experimental_consumer_root" bash -euo pipefail -s -- "$candidate" "$tag" <<'SH'
   candidate=$1
   tag=$2
@@ -73,15 +57,7 @@ python3 "$root/scripts/consumer_compile.py" "$experimental_consumer_root" bash -
 SH
 
 cp -a "$root/support/transcript_consumer/." "$transcript_consumer_root/"
-python3 - "$transcript_consumer_root/cjpm.toml" "$tag" <<'PY'
-import pathlib, re, sys
-path, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'(llm4cj = \{ git = "[^"]+", tag = ")[^"]+(" \})', rf'\g<1>{tag}\2', text)
-if count != 1:
-    raise SystemExit("transcript consumer tag dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$transcript_consumer_root/cjpm.toml" tag "$tag"
 python3 "$root/scripts/consumer_compile.py" "$transcript_consumer_root" bash -euo pipefail -s -- "$candidate" "$tag" <<'SH'
   candidate=$1
   tag=$2

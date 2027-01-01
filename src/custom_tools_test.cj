@@ -14,8 +14,8 @@ func customCapabilities(): LlmWireCapabilities {
 }
 
 func customCodec(codex!: Bool = false): LlmWireCodec {
-    if (codex) { openAiCodexResponsesCodec(openAiCodexResponsesModelProfile("model", capabilities: customCapabilities())) }
-    else { openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: customCapabilities())) }
+    if (codex) { testWireValue(openAiCodexResponsesCodec(testWireValue(openAiCodexResponsesModelProfile("model", capabilities: customCapabilities())))) }
+    else { testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: customCapabilities())))) }
 }
 
 func customDeclaration(format!: LlmWireCustomToolFormat = LlmWireCustomToolFormat.Text): LlmWireToolDeclaration {
@@ -33,12 +33,12 @@ func customTemporalCodec(codex: Bool): LlmWireCodec {
     let endpoint = "https://example.test/responses"
     let profile = LlmWireEndpointProfile("test.custom", "model", dialectId, endpoint, 1,
         LlmWireContextUpdateCapabilities(toolDeclaration: true), "offline schema-derived test", "2026-10-18")
-    if (codex) { openAiCodexResponsesCodec(openAiCodexResponsesModelProfile("model", capabilities: customCapabilities(), endpoint: endpoint, endpointProfile: Some(profile))) }
-    else { openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: customCapabilities(), endpoint: endpoint, endpointProfile: Some(profile))) }
+    if (codex) { testWireValue(openAiCodexResponsesCodec(testWireValue(openAiCodexResponsesModelProfile("model", capabilities: customCapabilities(), endpoint: endpoint, endpointProfile: Some(profile))))) }
+    else { testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: customCapabilities(), endpoint: endpoint, endpointProfile: Some(profile))))) }
 }
 
 func customBody(codec: LlmWireCodec, transcript: LlmWireTranscript): String {
-    String.fromUtf8(customResult(codec.encodeRequest(LlmWireRequest("model", transcript), streaming: codec.dialect.compatibilityId == "openai.codex.responses.v1").materialize()).body)
+    String.fromUtf8(customResult(testWireValue(codec.encodeRequest(LlmWireRequest("model", transcript), streaming: codec.dialect.compatibilityId == "openai.codex.responses.v1")).materialize()).body)
 }
 
 func customItem(input!: String = "run é", status!: String = ""): String {
@@ -106,7 +106,7 @@ class CustomToolsTest {
         let snapshot = customResult(customTranscript().snapshot())
         @Expect(snapshot.contains("\"version\":3"), true)
         let restored = customResult(LlmWireTranscript.restore(snapshot))
-        @Expect(restored.effectiveTools[0].kind, LlmWireToolKind.Custom)
+        @Expect(testWireValue(restored.effectiveTools)[0].kind, LlmWireToolKind.Custom)
         @Expect(customBody(customCodec(), restored), body)
         let legacy = LlmWireTranscript(LlmWireInitialContext(), items: [])
         @Expect(customResult(legacy.snapshot()), "{\"format\":\"llm4cj.transcript\",\"version\":2,\"initial_context\":{\"instructions\":[],\"tools\":[]},\"items\":[]}")
@@ -128,11 +128,11 @@ class CustomToolsTest {
                 @Expect(customBody(codec, restored), body)
             }
         }
-        let absent = openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))
+        let absent = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))))
         customExpectError("llm.custom_tool_format_unsupported", { => let _ = customBody(absent, customTranscript()) })
-        let unsupported = deepSeekResponsesCodec(deepSeekResponsesModelProfile("model", capabilities: customCapabilities()))
+        let unsupported = testWireValue(deepSeekResponsesCodec(testWireValue(deepSeekResponsesModelProfile("model", capabilities: customCapabilities()))))
         customExpectError("llm.custom_tool_format_unsupported", { => let _ = customBody(unsupported, customTranscript()) })
-        customExpectError("llm.tools_unsupported", { => let _ = customBody(openAiResponsesCodec(openAiResponsesModelProfile("model")), customTranscript()) })
+        customExpectError("llm.tools_unsupported", { => let _ = customBody(testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model")))), customTranscript()) })
         let formats = [LlmWireCustomToolFormatKind.Text]
         let caps = LlmWireToolCapabilities(enabled: true, customFormats: formats)
         formats[0] = LlmWireCustomToolFormatKind.Lark
@@ -183,7 +183,7 @@ class CustomToolsTest {
                 expectCustomInput(customCall(reply), "run é")
                 @Expect(reply.usage.inputTokens, Some(3)); @Expect(reply.usage.outputTokens, Some(2))
             }
-            let stream = codec.newStreamDecoder(); let events = customEvents(prefix: "run ", delta: "é")
+            let stream = testWireValue(codec.newStreamDecoder()); let events = customEvents(prefix: "run ", delta: "é")
             let _ = customResult(stream.push(("data: " + events[0] + "\n\n").toArray()))
             let started = customResult(stream.push(("data: " + events[1] + "\n\n").toArray()))
             var sawKind = false
@@ -197,12 +197,12 @@ class CustomToolsTest {
             for (index in 2..events.size) { final = customResult(stream.push(("data: " + events[index] + "\n\n").toArray())) }
             match (final.terminal.getOrThrow()) { case LlmWireTerminal.Completed(reply) => expectCustomInput(customCall(reply), "run é"); case _ => @Fail("complete custom stream") }
             if (codex) {
-                let ws = codec.newResponsesWebSocketSession(); let _ = ws.prepare(LlmWireRequest("model", customTranscript()))
+                let ws = testWireValue(codec.newResponsesWebSocketSession()); let _ = testWireValue(ws.prepare(LlmWireRequest("model", customTranscript())))
                 var update = LlmWireStreamUpdate()
                 for (value in customEvents()) { update = customResult(ws.push(value.toArray())) }
                 match (update.terminal.getOrThrow()) { case LlmWireTerminal.Completed(reply) => expectCustomInput(customCall(reply), "run é"); case _ => @Fail("custom WebSocket terminal") }
                 let reply = customFixed(codec, customEnvelope(customItem()))
-                let continued = String.fromUtf8(ws.prepare(LlmWireRequest("model", customHistory(reply, LlmWireToolResultBlock("call_1", [LlmWireToolResultContent.Text(LlmWireTextBlock("done"))], kind: LlmWireToolKind.Custom)))).body)
+                let continued = String.fromUtf8(testWireValue(ws.prepare(LlmWireRequest("model", customHistory(reply, LlmWireToolResultBlock("call_1", [LlmWireToolResultContent.Text(LlmWireTextBlock("done"))], kind: LlmWireToolKind.Custom))))).body)
                 @Expect(continued.contains("\"previous_response_id\":\"resp_custom\""), true)
                 @Expect(continued.contains("\"custom_tool_call_output\""), true)
                 @Expect(continued.contains("\"additional_tools\""), false)
@@ -293,7 +293,7 @@ class CustomToolsTest {
         for (field in ["\"async\":null", "\"namespace\":null"]) {
             customExpectError("llm.field_type_invalid", { => let _ = customFixed(codec, customEnvelope(item.replace("\"input\":\"run é\"", "\"input\":\"run é\"," + field))) })
         }
-        customExpectError("llm.custom_tool_unsupported", { => let _ = customFixed(deepSeekResponsesCodec(deepSeekResponsesModelProfile("model")), customEnvelope(item)) })
+        customExpectError("llm.custom_tool_unsupported", { => let _ = customFixed(testWireValue(deepSeekResponsesCodec(testWireValue(deepSeekResponsesModelProfile("model")))), customEnvelope(item)) })
         customExpectError("llm.tool_call_id_duplicate", { => let _ = customFixed(codec, customEnvelope(item + "," + item)) })
         let customReply = customFixed(codec, customEnvelope(item))
         let function = LlmWireTranscript(LlmWireInitialContext(tools: [LlmWireToolDeclaration(LlmWireTool("run", "function", customResult(LlmWireJson.parse("{\"type\":\"object\"}"))))]), items: [])
@@ -312,15 +312,15 @@ class CustomToolsTest {
     func rawInputBudgetsApplyBeforeSemanticEmission() {
         let codec = customCodec(); let valid = customEvents()
         let limits = LlmWireStreamLimits(maxToolArgumentsBytes: 6)
-        let stream = codec.newStreamDecoder(limits: limits)
+        let stream = testWireValue(codec.newStreamDecoder(limits: limits))
         let _ = customResult(stream.push(("data: " + valid[0] + "\n\n").toArray()))
         let _ = customResult(stream.push(("data: " + valid[1] + "\n\n").toArray()))
         let _ = customResult(stream.push(("data: " + valid[2] + "\n\n").toArray()))
         match (stream.push(("data: " + valid[2] + "\n\n").toArray())) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_tool_arguments_too_large"); case _ => @Fail("aggregate raw inputs exceed the configured bound") }
-        let prefix = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1))
+        let prefix = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1)))
         let _ = customResult(prefix.push(("data: " + valid[0] + "\n\n").toArray()))
         match (prefix.push(("data: " + customEvents(prefix: "xx")[1] + "\n\n").toArray())) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_tool_arguments_too_large"); case _ => @Fail("initial input must be charged before events are emitted") }
-        let terminalOnly = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1))
+        let terminalOnly = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 1)))
         match (terminalOnly.push(("data: " + valid[5] + "\n\n").toArray())) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_tool_arguments_too_large"); case _ => @Fail("terminal-only custom input uses the same budget") }
     }
 
@@ -381,7 +381,7 @@ class CustomToolsTest {
         let body = customBody(codec, transcript)
         @Expect(body.contains("custom_tool_call_output"), true); @Expect(body.contains("function_call_output"), true)
         @Expect(customBody(codec, customResult(LlmWireTranscript.restore(customResult(transcript.snapshot())))), body)
-        let bounded = codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 7))
+        let bounded = testWireValue(codec.newStreamDecoder(limits: LlmWireStreamLimits(maxToolArgumentsBytes: 7)))
         for (index in 0..5) { let _ = customResult(bounded.push(("data: " + stream[index] + "\n\n").toArray())) }
         match (bounded.push(("data: " + stream[5] + "\n\n").toArray())) { case LlmWireResult.Err(error) => @Expect(error.code, "llm.stream_tool_arguments_too_large"); case _ => @Fail("function and custom input share the aggregate bound") }
     }
@@ -408,9 +408,9 @@ class CustomToolsTest {
         let image = LlmWireToolResultContent.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, "https://example.test/image.png"))
         let transcript = customHistory(reply, LlmWireToolResultBlock("call_1", [image], kind: LlmWireToolKind.Custom))
         customExpectError("llm.image_input_unsupported", { => let _ = customBody(codec, transcript) })
-        let images = openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(
+        let images = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(
             input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image]),
-            tools: LlmWireToolCapabilities(enabled: true, customFormats: [LlmWireCustomToolFormatKind.Text]))))
+            tools: LlmWireToolCapabilities(enabled: true, customFormats: [LlmWireCustomToolFormatKind.Text]))))))
         let body = customBody(images, transcript)
         @Expect(body.contains("\"type\":\"input_image\""), true)
         @Expect(customBody(images, customResult(LlmWireTranscript.restore(customResult(transcript.snapshot())))), body)

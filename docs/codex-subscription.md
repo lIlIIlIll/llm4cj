@@ -68,8 +68,8 @@ python3 scripts/codex_example.py accounts
 
 | 传输 | 应用发送与接收 | 核心职责 |
 | --- | --- | --- |
-| HTTP/SSE | Bearer POST `https://api.openai.com/v1/responses`，body 来自 `encodeRequest(request, streaming: true).materialize()`；网络分片进入 HTTP stream decoder | 完整请求校验、SSE framing、Responses 终态协调 |
-| WebSocket | Bearer upgrade `wss://api.openai.com/v1/responses`；发送 `session.prepare(request).body`，完整 text message 进入 `session.push` | `response.create`、一条活动响应、同连接续轮检查点与 Responses JSON 状态机 |
+| HTTP/SSE | Bearer POST `https://api.openai.com/v1/responses`，body 来自 依次检查 `encodeRequest(request, streaming: true)` 和 `materialize()` 的 `Ok` 值；网络分片进入 HTTP stream decoder | 完整请求校验、SSE framing、Responses 终态协调 |
+| WebSocket | Bearer upgrade `wss://api.openai.com/v1/responses`；检查 `session.prepare(request)` 的结果，只发送 `Ok(event)` 中的 `event.body`，完整 text message 进入 `session.push` | `response.create`、一条活动响应、同连接续轮检查点与 Responses JSON 状态机 |
 
 不发送 `chatgpt-account-id`。HTTP 请求固定 `store: false`，禁止 `maxOutputTokens` 和 prompt cache 控制。初始 System instruction 只能有一条且在所有 Developer instructions 之前，编码为顶层 `instructions`；transcript 仅支持 Developer instruction updates，profile 也不能启用 System updates，因为该路由拒绝 `role: system` input items。function tools 使用 developer `additional_tools`。OpenAI wire phase 只接受缺失或 null、`commentary`、`final_answer`；通过 continuation 保留 spans，避免把两个相邻 assistant message 合并。模型能力需由应用声明，未知字段不能通过 native JSON 绕过校验。
 

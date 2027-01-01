@@ -1,5 +1,16 @@
 # 从 v0.2 迁移与 Axyndra 消费契约
 
+## 从 v0.3.0-rc1 迁移错误处理
+
+这是源码不兼容变更。将依赖这些操作的 `try/catch` 改为逐步匹配 `LlmWireResult.Ok(value)` 和 `LlmWireResult.Err(error)`，不要忽略 builder 修改操作的结果。见[完整示例](getting-started.md)。
+
+- 模型画像、内置和实验 Codec 工厂、`newRequestBuilder`、`encodeRequest`、`decodeResponse(String)`、流解码器和 WebSocket 会话创建、`prepare` 均返回 Result。
+- builder 中检查输入的修改操作返回 `LlmWireResult<Unit>`；失败保留原状态。构造函数的前置条件异常、无校验的赋值和 `reset` 不变。
+- `effectiveTools`、默认和指定 choice 的 `toContinuationInput`、`LlmWireNativeReplayBlock.snapshot/restore` 都需先处理 Result。
+- `Err` 表示操作失败。协议正常表示的 provider 失败仍是 `Ok(Terminal(ProviderFailed(...)))`，不是 `Err`。
+
+## 从 v0.2 迁移输入模型
+
 v0.3.0 是有意的 breaking 变更。旧请求入口删除，没有兼容重载或自动转换。transcript snapshot 读取规则与旧请求 API 的迁移分开处理。
 
 | v0.2 输入 | v0.3 输入 |

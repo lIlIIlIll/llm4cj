@@ -14,7 +14,7 @@ func encodeWireRequest(codec: LlmWireCodec, request: LlmWireRequest, streaming: 
         case LlmWireProtocol.Messages => encodeMessagesRequest(codec, request, headers, requirements, streaming, cachePlan: cachePlan)
     }
     LlmWirePreparedRequest(body, requiredHeaders: headers.toArray(), featureRequirements: requirements.toArray(), streaming: streaming,
-        responseContext: Some(LlmWireResponseContext(codec, request)), audioDeadlines: audioReplayDeadlines(request))
+        responseContext: LlmWireResponseContext(codec, request), audioDeadlines: audioReplayDeadlines(request))
 }
 
 func outputTokenName(value: LlmWireOutputTokenField): String {

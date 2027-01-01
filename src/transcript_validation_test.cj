@@ -72,7 +72,7 @@ class TranscriptValidationTests {
         @Expect(view.declaredTools.size, 1)
         @Expect(view.activeTools.size, 0)
         let deferredFirst = LlmWireTranscript(LlmWireInitialContext(tools: [temporalTool("A", deferred: true), temporalTool("A")]))
-        @Expect(deferredFirst.effectiveTools.size, 0)
+        @Expect(testWireValue(deferredFirst.effectiveTools).size, 0)
     }
 
     @TestCase
@@ -97,7 +97,7 @@ class TranscriptValidationTests {
         let inactive = LlmWireTranscript(LlmWireInitialContext(tools: [deferred]), items: [LlmWireInputItem.ToolDeactivation(deferred.identity)])
         temporalError("llm.tool_not_active", 0, { => let _ = replayTranscript(inactive) })
         let active = LlmWireTranscript(LlmWireInitialContext(tools: [deferred]), items: [LlmWireInputItem.ToolActivation(deferred.identity)])
-        @Expect(active.effectiveTools[0].name, "A")
+        @Expect(testWireValue(active.effectiveTools)[0].name, "A")
     }
 
     @TestCase
@@ -132,7 +132,7 @@ class TranscriptValidationTests {
 
     @TestCase
     func anthropicUpdateGroupsRespectBothAdjacentRoles() {
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))))
         let user = temporalMessage(LlmWireRole.User, "u")
         let assistant = temporalMessage(LlmWireRole.Assistant, "a")
         let update = LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.System, "new"))
@@ -148,19 +148,19 @@ class TranscriptValidationTests {
 
     @TestCase
     func duplicateDeclarationsDoNotCreateAnthropicUpdateGroups() {
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))))
         let tool = temporalTool("A")
         let initial = LlmWireInitialContext(tools: [tool])
         let user = temporalMessage(LlmWireRole.User, "u")
         let assistant = temporalMessage(LlmWireRole.Assistant, "a")
         let base = LlmWireTranscript(initial, items: [user, assistant, user])
         let duplicate = LlmWireTranscript(initial, items: [user, assistant, LlmWireInputItem.ToolDeclaration(tool), user])
-        @Expect(codec.encodeRequest(LlmWireRequest("m", base, maxOutputTokens: Some(32))).bodyText(), codec.encodeRequest(LlmWireRequest("m", duplicate, maxOutputTokens: Some(32))).bodyText())
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest("m", base, maxOutputTokens: Some(32)))).bodyText(), testWireValue(codec.encodeRequest(LlmWireRequest("m", duplicate, maxOutputTokens: Some(32)))).bodyText())
         let exchange = temporalToolExchange("A")
         let between = LlmWireTranscript(initial, items: [exchange[0], LlmWireInputItem.ToolDeclaration(tool), exchange[1]])
-        @Expect(codec.encodeRequest(LlmWireRequest("m", between, maxOutputTokens: Some(32))).bodyText(), codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(initial, items: exchange), maxOutputTokens: Some(32))).bodyText())
+        @Expect(testWireValue(codec.encodeRequest(LlmWireRequest("m", between, maxOutputTokens: Some(32)))).bodyText(), testWireValue(codec.encodeRequest(LlmWireRequest("m", LlmWireTranscript(initial, items: exchange), maxOutputTokens: Some(32)))).bodyText())
         let changed = LlmWireTranscript(initial, items: [user, assistant, LlmWireInputItem.ToolDeclaration(temporalTool("A", schema: "{\"type\":\"object\"}")), user])
-        temporalError("llm.tool_definition_conflict", 2, { => let _ = codec.encodeRequest(LlmWireRequest("m", changed, maxOutputTokens: Some(32))) })
+        temporalError("llm.tool_definition_conflict", 2, { => let _ = testWireValue(codec.encodeRequest(LlmWireRequest("m", changed, maxOutputTokens: Some(32)))) })
     }
 
     @TestCase
@@ -186,13 +186,13 @@ class TranscriptValidationTests {
         let call = LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(temporalCall("A"))]))
         let error = LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(toolResultText("call-1", "failed", isError: true))]))
         let transcript = LlmWireTranscript(initial, items: [call, error])
-        for (codec in [openAiResponsesCodec(openAiResponsesModelProfile("m", capabilities: allCapabilities())), openAiChatCodec(openAiChatModelProfile("m", capabilities: allCapabilities())), deepSeekChatCodec(deepSeekChatModelProfile("m", capabilities: allCapabilities())), kimiChatCodec(kimiChatModelProfile("m", capabilities: allCapabilities()))]) {
-            temporalError("llm.tool_result_error_semantics_unsupported", 1, { => let _ = codec.encodeRequest(LlmWireRequest("m", transcript)) })
+        for (codec in [testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("m", capabilities: allCapabilities())))), testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("m", capabilities: allCapabilities())))), testWireValue(deepSeekChatCodec(testWireValue(deepSeekChatModelProfile("m", capabilities: allCapabilities())))), testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile("m", capabilities: allCapabilities()))))]) {
+            temporalError("llm.tool_result_error_semantics_unsupported", 1, { => let _ = testWireValue(codec.encodeRequest(LlmWireRequest("m", transcript))) })
         }
-        let anthropic = anthropicMessagesCodec(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))
-        @Expect(anthropic.encodeRequest(LlmWireRequest("m", transcript, maxOutputTokens: Some(32))).bodyText().contains("\"is_error\":true"), true)
-        let deepSeek = deepSeekMessagesCodec(deepSeekMessagesModelProfile("m", capabilities: allCapabilities()))
-        @Expect(deepSeek.encodeRequest(LlmWireRequest("m", transcript, maxOutputTokens: Some(32))).bodyText().contains("[tool_error]"), true)
+        let anthropic = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("m", capabilities: allCapabilities()))))
+        @Expect(testWireValue(anthropic.encodeRequest(LlmWireRequest("m", transcript, maxOutputTokens: Some(32)))).bodyText().contains("\"is_error\":true"), true)
+        let deepSeek = testWireValue(deepSeekMessagesCodec(testWireValue(deepSeekMessagesModelProfile("m", capabilities: allCapabilities()))))
+        @Expect(testWireValue(deepSeek.encodeRequest(LlmWireRequest("m", transcript, maxOutputTokens: Some(32)))).bodyText().contains("[tool_error]"), true)
     }
 
     @TestCase
@@ -225,7 +225,7 @@ class TranscriptValidationTests {
     func transcriptErrorContextAndUsageSurviveEveryCopy() {
         let source = transcriptError("llm.context_update_unsupported", "missing capability", 7, toolName: "A", toolVersion: "v2", blockIndex: 3, toolCallId: "call-7", kind: LlmWireErrorKind.Unsupported, missingCapability: "tool_deactivation", profileId: "profile.v1", contractVersion: 1)
         let usage = LlmWireUsage(inputTokens: Some(10), cacheReadTokens: Some(0))
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("m"))
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("m"))))
         let contextual = withCodecContext(withPhaseIfMissing(withHttpContext(withObservedUsage(source, Some(usage)), 400, None, "req"), LlmTransportPhase.WireDecode), codec, LlmTransportPhase.Encode)
         @Expect(contextual.inputItemIndex, 7); @Expect(contextual.toolName, "A"); @Expect(contextual.toolVersion, "v2")
         @Expect(contextual.missingCapability, "tool_deactivation"); @Expect(contextual.profileId, "profile.v1"); @Expect(contextual.contractVersion, 1)
@@ -280,39 +280,39 @@ class TranscriptValidationTests {
     @TestCase
     func chatReplayCardinalityFailsBeforeAnySendableBytes() {
         let payload = parseWireJson("{\"type\":\"reasoning_content\",\"reasoning_content\":\"reasoning\"}")
-        for (codec in [deepSeekChatCodec(deepSeekChatModelProfile("m")), kimiChatCodec(kimiChatModelProfile("m"))]) {
+        for (codec in [testWireValue(deepSeekChatCodec(testWireValue(deepSeekChatModelProfile("m")))), testWireValue(kimiChatCodec(testWireValue(kimiChatModelProfile("m"))))]) {
             let first = nativeReplayFromPayload(LlmWireProtocol.ChatCompletions, codec.dialect.compatibilityId, "reasoning_content", payload, blockOrder: 0)
             let second = nativeReplayFromPayload(LlmWireProtocol.ChatCompletions, codec.dialect.compatibilityId, "reasoning_content", payload, blockOrder: 1)
             let transcript = LlmWireTranscript(items: [LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.NativeReplay(first), LlmWireBlock.NativeReplay(second)]))])
-            temporalError("llm.native_replay_cardinality_invalid", 0, { => let _ = codec.encodeRequest(LlmWireRequest("m", transcript)) })
+            temporalError("llm.native_replay_cardinality_invalid", 0, { => let _ = testWireValue(codec.encodeRequest(LlmWireRequest("m", transcript))) })
         }
     }
 
     @TestCase
     func emptyInputAndInstructionsKeepTheirSpecificFailures() {
-        let messages = anthropicMessagesCodec(anthropicMessagesModelProfile("m"))
-        expectLlmError("llm.messages_required", { => let _ = messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(), maxOutputTokens: Some(32))) })
-        let responses = openAiResponsesCodec(openAiResponsesModelProfile("m"))
+        let messages = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("m"))))
+        expectWireError("llm.messages_required", messages.encodeRequest(LlmWireRequest("m", LlmWireTranscript(), maxOutputTokens: Some(32))))
+        let responses = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("m"))))
         let instructionsOnly = LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "only instruction")]))
-        @Expect(responses.encodeRequest(LlmWireRequest("m", instructionsOnly)).bodyText().contains("only instruction"), true)
-        expectLlmError("llm.instruction_empty", { => let _ = responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " \t ")])))) })
+        @Expect(testWireValue(responses.encodeRequest(LlmWireRequest("m", instructionsOnly))).bodyText().contains("only instruction"), true)
+        expectWireError("llm.instruction_empty", responses.encodeRequest(LlmWireRequest("m", LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " \t ")])))))
         let updates = nativeFixtureCodec(LlmWireContextUpdateStyle.ResponsesAdditionalTools)
         let emptyUpdate = LlmWireTranscript(items: [temporalMessage(LlmWireRole.User, "prior input"), LlmWireInputItem.InstructionUpdate(LlmWireInstruction(LlmWireInstructionRole.Developer, " \t "))])
-        temporalError("llm.instruction_empty", 1, { => let _ = updates.encodeRequest(LlmWireRequest(updates.modelProfile.getOrThrow().model, emptyUpdate)) })
+        temporalError("llm.instruction_empty", 1, { => let _ = testWireValue(updates.encodeRequest(LlmWireRequest(updates.modelProfile.getOrThrow().model, emptyUpdate))) })
     }
 
     @TestCase
     func invalidToolResultsRetainActualItemAndErrorCode() {
         let initial = LlmWireInitialContext(tools: [temporalTool("A")])
         let call = LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(temporalCall("A"))]))
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("m", capabilities: allCapabilities()))
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("m", capabilities: allCapabilities()))))
         let emptyParts: Array<LlmWireToolResultContent> = []
         for (parts in [emptyParts, [LlmWireToolResultContent.Text(LlmWireTextBlock(""))]]) {
             let transcript = LlmWireTranscript(initial, items: [call, LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(LlmWireToolResultBlock("call-1", parts))]))])
-            temporalError("llm.tool_result_content_empty", 1, { => let _ = codec.encodeRequest(LlmWireRequest("m", transcript)) })
+            temporalError("llm.tool_result_content_empty", 1, { => let _ = testWireValue(codec.encodeRequest(LlmWireRequest("m", transcript))) })
         }
         let malformedImage = LlmWireTranscript(initial, items: [call, LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(LlmWireToolResultBlock("call-1", [LlmWireToolResultContent.Image(LlmWireImageBlock(LlmWireImageSourceKind.Url, ""))]))]))])
-        temporalError("llm.image_url_invalid", 1, { => let _ = codec.encodeRequest(LlmWireRequest("m", malformedImage)) })
+        temporalError("llm.image_url_invalid", 1, { => let _ = testWireValue(codec.encodeRequest(LlmWireRequest("m", malformedImage))) })
     }
 
     @TestCase
@@ -339,7 +339,7 @@ class TranscriptValidationTests {
         validateTranscriptPositions(codec, transcript)
         match (codec.modelProfile) {
             case Some(profile) =>
-                try { let _ = codec.encodeRequest(LlmWireRequest(profile.model, transcript, maxOutputTokens: Some(32))); @Fail("new schemas cannot extend the predeclared pool") }
+                try { let _ = testWireValue(codec.encodeRequest(LlmWireRequest(profile.model, transcript, maxOutputTokens: Some(32)))); @Fail("new schemas cannot extend the predeclared pool") }
                 catch (error: LlmWireError) { @Expect(error.code, "llm.context_update_unsupported"); @Expect(error.inputItemIndex, 1); @Expect(error.missingCapability, "tool_declaration"); @Expect(error.toolName, "C") }
             case None => @Fail("fixture must bind a model and endpoint")
         }
