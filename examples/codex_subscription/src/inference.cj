@@ -54,7 +54,7 @@ func terminalReply(value: LlmWireTerminal): LlmWireReply {
         case LlmWireTerminal.Cancelled(_) => throw ExampleError("Provider cancelled the response")
     }
 }
-func streamUpdate(result: LlmWireResult<LlmWireStreamUpdate>): LlmWireStreamUpdate {
+func wireValue<T>(result: LlmWireResult<T>): T {
     match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw ExampleError(error.code) }
 }
 class StreamDisplay {
@@ -95,7 +95,7 @@ class NativeConversation {
         throw ExampleError("WebSocket recovery limit reached")
     }
     private func sse(request: LlmWireRequest, token: String): LlmWireReply {
-        let prepared = match (codec.encodeRequest(request, streaming: true).materialize(userHeaders: [LlmWireHeader("authorization", "Bearer " + token)])) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw ExampleError(error.code) }
+        let prepared = wireValue(wireValue(codec.encodeRequest(request, streaming: true)).materialize(userHeaders: [LlmWireHeader("authorization", "Bearer " + token)]))
         let client = secureClient("api.openai.com")
         try {
             let builder = HttpRequestBuilder().url(RESOURCE + "/responses").post().body(prepared.body)
@@ -104,10 +104,10 @@ class NativeConversation {
             try {
                 let headers = ArrayList<LlmWireHeader>()
                 for ((name, values) in response.headers) { for (value in values) { headers.add(LlmWireHeader(name, value)) } }
-                let decoder = match (codec.newHttpStreamDecoder(Int64(response.status), headers: headers.toArray())) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw ExampleError(error.code) }
+                let decoder = wireValue(codec.newHttpStreamDecoder(Int64(response.status), headers: headers.toArray()))
                 let display = StreamDisplay(); let buffer = Array<Byte>(4096, repeat: 0)
-                while (true) { let count = response.body.read(buffer); if (count == 0) { break }; display.accept(streamUpdate(decoder.push(buffer[0..count]))) }
-                let update = streamUpdate(decoder.finish()); display.accept(update)
+                while (true) { let count = response.body.read(buffer); if (count == 0) { break }; display.accept(wireValue(decoder.push(buffer[0..count]))) }
+                let update = wireValue(decoder.finish()); display.accept(update)
                 let reply = terminalReply(update.terminal.getOrThrow({ => ExampleError("Missing SSE terminal") })); display.complete(reply); reply
             } finally { response.close() }
         } finally { client.close() }
@@ -118,20 +118,20 @@ class NativeConversation {
             let opened = secureClient("api.openai.com"); client = Some(opened)
             let headers = HttpHeaders(); headers.add("authorization", "Bearer " + token)
             let (socket, _) = WebSocket.upgradeFromClient(opened, URL.parse("wss://api.openai.com/v1/responses"), headers: headers)
-            connection = Some(socket); session = Some(codec.newResponsesWebSocketSession()); bearer = token
+            connection = Some(socket); session = Some(wireValue(codec.newResponsesWebSocketSession())); bearer = token
         }
         let active = session.getOrThrow(); let socket = connection.getOrThrow()
-        socket.write(WebSocketFrameType.TextWebFrame, active.prepare(request).body)
+        socket.write(WebSocketFrameType.TextWebFrame, wireValue(active.prepare(request)).body)
         let fragments = MessageFragments()
         while (true) {
             let frame = socket.read()
             match (frame.frameType) {
                 case WebSocketFrameType.PingWebFrame => socket.writePongFrame(frame.payload)
                 case WebSocketFrameType.PongWebFrame => ()
-                case WebSocketFrameType.CloseWebFrame => let _ = streamUpdate(active.finish()); throw ExampleError("WebSocket closed before a terminal response")
+                case WebSocketFrameType.CloseWebFrame => let _ = wireValue(active.finish()); throw ExampleError("WebSocket closed before a terminal response")
                 case _ => match (fragments.push(frame.frameType, frame.payload, frame.fin)) {
                     case Some(message) =>
-                        let update = streamUpdate(active.push(message)); display.accept(update)
+                        let update = wireValue(active.push(message)); display.accept(update)
                         match (update.terminal) { case Some(terminal) => return terminalReply(terminal); case None => () }
                     case None => ()
                 }
@@ -151,7 +151,7 @@ func chat(auth: AuthManager, label: String, model: String, transport: String, de
     var listed = false; for (item in modelCatalog(auth.access(label)) where text(item, "slug") == model) { listed = true }
     require(listed, "Model must be a listed slug from this account's models command")
     let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: demoTool, parallelCalls: demoTool))
-    let codec = openAiCodexResponsesCodec(openAiCodexResponsesModelProfile(model, capabilities: capabilities))
+    let codec = wireValue(openAiCodexResponsesCodec(wireValue(openAiCodexResponsesModelProfile(model, capabilities: capabilities))))
     let tools: Array<LlmWireTool> = if (demoTool) { [LlmWireTool("echo", "Return the supplied text as a JSON string.", json("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}"))] } else { [] }
     let history = ArrayList<LlmWireInputItem>(); let conversation = NativeConversation(codec, transport)
     let declarations = ArrayList<LlmWireToolDeclaration>()
@@ -169,7 +169,7 @@ func chat(auth: AuthManager, label: String, model: String, transport: String, de
                 let transcript = LlmWireTranscript(initial, items: history.toArray())
                 let reply = conversation.respond(LlmWireRequest(model, transcript), auth.access(label))
                 match (validateReplyToolInputs(reply, transcript, mode: LlmWireToolInputValidationMode.Strict)) { case LlmWireResult.Err(error) => throw ExampleError(error.code); case _ => () }
-                for (message in reply.toContinuationInput()) { history.add(LlmWireInputItem.Message(message)) }
+                for (message in wireValue(reply.toContinuationInput())) { history.add(LlmWireInputItem.Message(message)) }
                 let results = ArrayList<LlmWireBlock>()
                 for (block in reply.blocks) { match (block) {
                     case LlmWireOutputBlock.ToolCall(call) =>

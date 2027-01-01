@@ -2,6 +2,10 @@
 
 All notable changes are recorded here.
 
+## Unreleased
+
+- Breaking: fallible operations now return `LlmWireResult`, including profile and codec factories, checked builder mutations, string decoding, stream creation, WebSocket preparation, replay and continuation. Handle `Err` before using each value. Constructor preconditions and provider terminal outcomes are unchanged.
+
 ## [0.3.0-rc1] - Pre-release
 
 - Use Git tag `v0.3.0-rc1` to try this breaking release candidate. CJPM package metadata remains numeric (`0.3.0`).

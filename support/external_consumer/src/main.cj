@@ -8,12 +8,23 @@ func messageItems(messages: Array<LlmWireMessage>): Array<LlmWireInputItem> {
 }
 
 main(): Int64 {
-    let codec = openAiResponsesCodec(openAiResponsesModelProfile("demo-model"))
+    let profile = match (openAiResponsesModelProfile("demo-model")) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let codec = match (openAiResponsesCodec(profile)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
     let request = LlmWireRequest("demo-model", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(
             LlmWireRole.User,
             [LlmWireBlock.Text(LlmWireTextBlock("你好"))]
         )])))
-    let payload = match (codec.encodeRequest(request).materialize()) {
+    let prepared = match (codec.encodeRequest(request)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(_) => return 1
+    }
+    let payload = match (prepared.materialize()) {
         case LlmWireResult.Ok(value) => value
         case LlmWireResult.Err(_) => return 1
     }

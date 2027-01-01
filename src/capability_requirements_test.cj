@@ -34,7 +34,7 @@ class RequirementReviewResolver <: LlmWireRequirementResolver {
 
 func requirementReviewCode(codec: LlmWireCodec, request: LlmWireRequest): String {
     try {
-        match (codec.encodeRequest(request).materialize(resolver: Some(RequirementReviewResolver()))) {
+        match (testWireValue(codec.encodeRequest(request)).materialize(resolver: Some(RequirementReviewResolver()))) {
             case LlmWireResult.Ok(_) => "ok"
             case LlmWireResult.Err(error) => error.code
         }
@@ -45,7 +45,7 @@ func requirementReviewCode(codec: LlmWireCodec, request: LlmWireRequest): String
 class CapabilityRequirementReviewTests {
     @TestCase
     func undeclaredFastNeverBecomesAnExternalRequirement() {
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("model"))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model"))))
         for (noisy in [false, true]) {
             let request = LlmWireRequest("model", requirementReviewTranscript(noisy: noisy), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast)
             let report = inspectRequestCapabilities(codec, request)
@@ -59,7 +59,7 @@ class CapabilityRequirementReviewTests {
 
     @TestCase
     func undeclaredAutomaticCacheNeverBecomesSatisfied() {
-        let codec = openAiChatCodec(openAiChatModelProfile("model"))
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model"))))
         for (noisy in [false, true]) {
             let request = LlmWireRequest("model", requirementReviewTranscript(noisy: noisy), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))
             let report = inspectRequestCapabilities(codec, request)
@@ -74,8 +74,8 @@ class CapabilityRequirementReviewTests {
     @TestCase
     func cacheRoutingFailureCannotContributeASatisfiedRequirement() {
         let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault]))
-        let codecs = [openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: capabilities)),
-            deepSeekMessagesCodec(deepSeekMessagesModelProfile("model", capabilities: capabilities))]
+        let codecs = [testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: capabilities)))),
+            testWireValue(deepSeekMessagesCodec(testWireValue(deepSeekMessagesModelProfile("model", capabilities: capabilities))))]
         for (index in 0..codecs.size) {
             let key = if (index == 0) { "" } else { "private-routing-key" }
             let code = if (index == 0) { "llm.prompt_cache_routing_key_invalid" } else { "llm.prompt_cache_routing_unsupported" }
@@ -93,7 +93,7 @@ class CapabilityRequirementReviewTests {
     func acceptedFastKeepsUnknownDespiteIndependentErrorsAndRetention() {
         let capabilities = LlmWireCapabilities(thinking: LlmWireThinkingCapabilities(modes: [LlmWireThinkingMode.Budget(1024)]),
             output: LlmWireOutputCapabilities(generationSpeeds: [LlmWireGenerationSpeed.Fast]))
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("model", capabilities: capabilities))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model", capabilities: capabilities))))
         for (noisy in [false, true]) {
             let request = LlmWireRequest("model", requirementReviewTranscript(noisy: noisy), maxOutputTokens: Some(32),
                 thinkingMode: LlmWireThinkingMode.Budget(1), generationSpeed: LlmWireGenerationSpeed.Fast)
@@ -108,10 +108,10 @@ class CapabilityRequirementReviewTests {
     @TestCase
     func acceptedFastStillRequiresResolution() {
         let capabilities = LlmWireCapabilities(output: LlmWireOutputCapabilities(generationSpeeds: [LlmWireGenerationSpeed.Fast]))
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("model", capabilities: capabilities))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("model", capabilities: capabilities))))
         let request = LlmWireRequest("model", requirementReviewTranscript(), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast)
         @Expect(requirementReviewState(inspectRequestCapabilities(codec, request), "anthropic.fast_mode"), "unknown")
-        let prepared = codec.encodeRequest(request)
+        let prepared = testWireValue(codec.encodeRequest(request))
         match (prepared.materialize()) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.feature_requirement_unresolved")
             case _ => @Fail("Fast requires an external decision")
@@ -122,7 +122,7 @@ class CapabilityRequirementReviewTests {
     @TestCase
     func acceptedCacheIsIndependentOfServiceTierAndRetention() {
         let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault]))
-        let codec = openAiChatCodec(openAiChatModelProfile("model", capabilities: capabilities))
+        let codec = testWireValue(openAiChatCodec(testWireValue(openAiChatModelProfile("model", capabilities: capabilities))))
         for (noisy in [false, true]) {
             let request = LlmWireRequest("model", requirementReviewTranscript(noisy: noisy), serviceTier: LlmWireServiceTier.Priority,
                 promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))
@@ -136,13 +136,13 @@ class CapabilityRequirementReviewTests {
     @TestCase
     func acceptedProviderAutomaticCacheStaysSatisfied() {
         let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault]))
-        let codec = deepSeekMessagesCodec(deepSeekMessagesModelProfile("model", capabilities: capabilities))
+        let codec = testWireValue(deepSeekMessagesCodec(testWireValue(deepSeekMessagesModelProfile("model", capabilities: capabilities))))
         let request = LlmWireRequest("model", requirementReviewTranscript(), maxOutputTokens: Some(32),
             promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault))
         let report = inspectRequestCapabilities(codec, request)
         @Expect(report.complete, true)
         @Expect(report.diagnostics.size, 1)
         @Expect(requirementReviewState(report, "provider.prompt_cache_automatic"), "satisfied")
-        @Expect(codec.encodeRequest(request).materialize().isOk(), true)
+        @Expect(testWireValue(codec.encodeRequest(request)).materialize().isOk(), true)
     }
 }

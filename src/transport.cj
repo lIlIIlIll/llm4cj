@@ -107,6 +107,12 @@ public enum LlmWireResult<T> {
     public func isOk(): Bool { match (this) { case Ok(_) => true; case Err(_) => false } }
 }
 
+// Only protocol errors belong to the Result channel; do not mask unrelated exceptions.
+func wireResult<T>(operation: () -> T): LlmWireResult<T> {
+    try { LlmWireResult.Ok(operation()) }
+    catch (error: LlmWireError) { LlmWireResult.Err(error) }
+}
+
 public class SseEvent {
     // An omitted event defaults to "message", distinct from an explicit event: message.
     internal var hasExplicitName = false

@@ -9,7 +9,7 @@ func cacheTestCodec(explicit!: Bool = true): LlmWireCodec {
         input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Image]),
         tools: LlmWireToolCapabilities(enabled: true),
         cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault, LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour], explicitBreakpoints: explicit))
-    anthropicMessagesCodec(anthropicMessagesModelProfile(endpoint.model, capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+    testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile(endpoint.model, capabilities: capabilities, endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
 }
 
 func cacheTestItems(): Array<LlmWireInputItem> {
@@ -20,7 +20,7 @@ func cacheTestItems(): Array<LlmWireInputItem> {
 
 func cacheTestEncode(transcript: LlmWireTranscript, automatic!: LlmWirePromptCache = LlmWirePromptCache.ProviderDefault): String {
     let codec = cacheTestCodec()
-    codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32), promptCache: automatic)).bodyText()
+    testWireValue(codec.encodeRequest(LlmWireRequest(codec.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32), promptCache: automatic))).bodyText()
 }
 
 @Test
@@ -211,10 +211,10 @@ class CacheBreakpointTests {
     func capabilityLifetimeAndOtherDialectAreUnsupported() {
         let transcript = LlmWireTranscript(items: cacheTestItems(), cacheBreakpoints: [LlmWireCacheBreakpoint(LlmWireCachePosition.MessageBlock(0, 0))])
         let limited = cacheTestCodec(explicit: false)
-        expectLlmError("llm.cache_explicit_unsupported", { => let _ = limited.encodeRequest(LlmWireRequest(limited.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32))) })
+        expectWireError("llm.cache_explicit_unsupported", limited.encodeRequest(LlmWireRequest(limited.modelProfile.getOrThrow().model, transcript, maxOutputTokens: Some(32))))
         for (dialect in [openAiResponsesDialect(), openAiCodexResponsesDialect(), openAiChatDialect(), deepSeekResponsesDialect(), deepSeekChatDialect(), deepSeekMessagesDialect(), kimiChatDialect()]) {
             let codec = LlmWireCodec(dialect.protocol, dialect, capabilities: cacheTestCodec().capabilities)
-            expectLlmError("llm.cache_explicit_unsupported", { => let _ = codec.encodeRequest(LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32))) })
+            expectWireError("llm.cache_explicit_unsupported", codec.encodeRequest(LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32))))
         }
         for (lifetime in [LlmWirePromptCacheLifetime.ThirtyMinutes, LlmWirePromptCacheLifetime.TwentyFourHours]) {
             let unsupported = LlmWireTranscript(items: cacheTestItems(), cacheBreakpoints: [LlmWireCacheBreakpoint(LlmWireCachePosition.MessageBlock(0, 0), lifetime: lifetime)])
@@ -224,7 +224,7 @@ class CacheBreakpointTests {
             LlmWireRequestStyle.AnthropicMessages, LlmWireOutputTokenField.MaxTokens,
             promptCacheStyle: LlmWirePromptCacheStyle.Anthropic, promptCacheLifetimes: [LlmWirePromptCacheLifetime.FiveMinutes]))
         let spoofCodec = LlmWireCodec(LlmWireProtocol.Messages, spoof, capabilities: cacheTestCodec().capabilities)
-        expectLlmError("llm.cache_explicit_unsupported", { => let _ = spoofCodec.encodeRequest(LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32))) })
+        expectWireError("llm.cache_explicit_unsupported", spoofCodec.encodeRequest(LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32))))
     }
 
     @TestCase
@@ -273,14 +273,14 @@ class CacheBreakpointTests {
         @Expect(cacheTestEncode(transcript), cacheTestEncode(restored))
         @Expect(transcript.append(cacheTestItems()[0]).cacheBreakpoints[0].position, first.position)
         let codec = cacheTestCodec()
-        let builder = codec.newRequestBuilder()
-        builder.setTranscript(restored); builder.setMaxOutputTokens(Some(32))
+        let builder = testWireValue(codec.newRequestBuilder())
+        testWireValue(builder.setTranscript(restored)); testWireValue(builder.setMaxOutputTokens(Some(32)))
         @Expect(nativeResult(builder.build()).transcript.cacheBreakpoints[0].position, first.position)
-        expectLlmError("llm.cache_position_invalid", { => builder.setCacheBreakpoints([LlmWireCacheBreakpoint(LlmWireCachePosition.Item(9))]) })
+        expectWireError("llm.cache_position_invalid", builder.setCacheBreakpoints([LlmWireCacheBreakpoint(LlmWireCachePosition.Item(9))]))
         @Expect(nativeResult(builder.build()).transcript.cacheBreakpoints[0].position, first.position)
-        builder.setCacheBreakpoints(points)
+        testWireValue(builder.setCacheBreakpoints(points))
         @Expect(nativeResult(builder.build()).transcript.cacheBreakpoints[0].position, points[0].position)
-        builder.reset(); builder.append(cacheTestItems()[0]); builder.setMaxOutputTokens(Some(32))
+        builder.reset(); testWireValue(builder.append(cacheTestItems()[0])); testWireValue(builder.setMaxOutputTokens(Some(32)))
         @Expect(nativeResult(builder.build()).transcript.cacheBreakpoints.isEmpty(), true)
     }
 

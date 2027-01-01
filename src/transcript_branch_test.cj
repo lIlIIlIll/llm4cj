@@ -28,7 +28,7 @@ func branchError<T>(value: LlmWireResult<T>, code: String): LlmWireError {
     }
 }
 func branchNative(order: Int64): LlmWireNativeReplayBlock {
-    LlmWireNativeReplayBlock.restore("{\"protocol\":\"responses\",\"dialect_id\":\"openai.responses.v1\",\"native_type\":\"reasoning\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":" + order.toString() + ",\"complete\":true,\"payload\":{\"type\":\"reasoning\",\"id\":\"reasoning-id\",\"summary\":[],\"encrypted_content\":\"signature\"}}")
+    testWireValue(LlmWireNativeReplayBlock.restore("{\"protocol\":\"responses\",\"dialect_id\":\"openai.responses.v1\",\"native_type\":\"reasoning\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":" + order.toString() + ",\"complete\":true,\"payload\":{\"type\":\"reasoning\",\"id\":\"reasoning-id\",\"summary\":[],\"encrypted_content\":\"signature\"}}"))
 }
 
 @Test
@@ -76,10 +76,10 @@ class TranscriptBranchTests {
         let early = branchValue(source.forkAt(1))
         let removed = branchValue(source.forkAt(2))
         let activated = branchValue(source.forkAt(3))
-        @Expect(early.effectiveTools[0].name, "lookup")
-        @Expect(removed.effectiveTools.size, 0)
-        @Expect(activated.effectiveTools[0].name, "deferred")
-        @Expect(branchValue(source.forkAt(5)).effectiveTools.size, 2)
+        @Expect(testWireValue(early.effectiveTools)[0].name, "lookup")
+        @Expect(testWireValue(removed.effectiveTools).size, 0)
+        @Expect(testWireValue(activated.effectiveTools)[0].name, "deferred")
+        @Expect(testWireValue(branchValue(source.forkAt(5)).effectiveTools).size, 2)
         let reply = LlmWireReply(usage: LlmWireUsage(inputTokens: Some(9)), blocks: [LlmWireOutputBlock.ToolCall(branchCall("new"))])
         @Expect(branchValue(early.appendContinuation(reply)).items.size, 2)
         @Expect(branchError(removed.appendContinuation(reply), "llm.tool_not_active").usage.getOrThrow().inputTokens, Some(9))
@@ -111,11 +111,11 @@ class TranscriptBranchTests {
         @Expect(waiting.items.size, 2)
         let _ = branchError(waiting.forkAt(2), "llm.tool_call_unresolved")
         let _ = branchError(waiting.appendContinuation(LlmWireReply(blocks: [LlmWireOutputBlock.Text(LlmWireTextBlock("next"))])), "llm.tool_call_unresolved")
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))
-        let builder = codec.newRequestBuilder()
-        builder.setTranscript(waiting)
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))))
+        let builder = testWireValue(codec.newRequestBuilder())
+        testWireValue(builder.setTranscript(waiting))
         let _ = branchError(builder.build(), "llm.tool_call_unresolved")
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [branchResult("one"), branchResult("two")]))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [branchResult("one"), branchResult("two")])))
         let complete = branchValue(builder.build()).transcript
         @Expect(branchValue(complete.forkAt(3)).items.size, 3)
         let reused = LlmWireReply(blocks: [LlmWireOutputBlock.ToolCall(branchCall("one"))])
@@ -160,9 +160,9 @@ class TranscriptBranchTests {
         let restored = branchValue(LlmWireTranscript.restore(snapshot))
         let fork = branchValue(restored.forkAt(2))
         @Expect(branchSnapshot(fork), snapshot)
-        let codec = openAiResponsesCodec(openAiResponsesModelProfile("model"))
-        let encoded = String.fromUtf8(branchValue(codec.encodeRequest(LlmWireRequest("model", result)).materialize()).body)
-        @Expect(String.fromUtf8(branchValue(codec.encodeRequest(LlmWireRequest("model", fork)).materialize()).body), encoded)
+        let codec = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model"))))
+        let encoded = String.fromUtf8(branchValue(testWireValue(codec.encodeRequest(LlmWireRequest("model", result))).materialize()).body)
+        @Expect(String.fromUtf8(branchValue(testWireValue(codec.encodeRequest(LlmWireRequest("model", fork))).materialize()).body), encoded)
         let wrong = LlmWireTranscript(items: [LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.NativeReplay(branchNative(1))]))])
         let _ = branchError(wrong.forkAt(1), "llm.native_replay_order_mismatch")
         let _ = branchError(source.appendContinuation(LlmWireReply(blocks: [LlmWireOutputBlock.NativeReplay(branchNative(1))])), "llm.native_replay_projection_order_invalid")

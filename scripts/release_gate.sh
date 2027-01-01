@@ -47,15 +47,7 @@ experimental_consumer_root=$(mktemp -d -t llm4cj-experimental-consumer.XXXXXX)
 transcript_consumer_root=$(mktemp -d -t llm4cj-transcript-consumer.XXXXXX)
 trap 'rm -rf -- "$consumer_root" "$experimental_consumer_root" "$transcript_consumer_root"' EXIT
 cp -a support/external_consumer/. "$consumer_root/"
-python3 - "$consumer_root/cjpm.toml" "$candidate" <<'PY'
-import pathlib, re, sys
-path, candidate = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'llm4cj = \{ git = "([^"]+)", tag = "[^"]+" \}', rf'llm4cj = {{ git = "\1", commitId = "{candidate}" }}', text)
-if count != 1:
-    raise SystemExit("external consumer dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$consumer_root/cjpm.toml" commitId "$candidate"
 python3 "$root/scripts/consumer_compile.py" "$consumer_root" bash -euo pipefail -s -- "$candidate" <<'SH'
   candidate=$1
   cjpm check
@@ -73,15 +65,7 @@ python3 "$root/scripts/consumer_compile.py" "$consumer_root" bash -euo pipefail 
 SH
 
 cp -a support/experimental_consumer/. "$experimental_consumer_root/"
-python3 - "$experimental_consumer_root/cjpm.toml" "$candidate" <<'PY'
-import pathlib, re, sys
-path, candidate = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'llm4cj = \{ git = "([^"]+)", tag = "[^"]+" \}', rf'llm4cj = {{ git = "\1", commitId = "{candidate}" }}', text)
-if count != 1:
-    raise SystemExit("experimental consumer dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$experimental_consumer_root/cjpm.toml" commitId "$candidate"
 python3 "$root/scripts/consumer_compile.py" "$experimental_consumer_root" bash -euo pipefail -s <<'SH'
   cjpm check
   cjpm build
@@ -89,15 +73,7 @@ python3 "$root/scripts/consumer_compile.py" "$experimental_consumer_root" bash -
 SH
 
 cp -a support/transcript_consumer/. "$transcript_consumer_root/"
-python3 - "$transcript_consumer_root/cjpm.toml" "$candidate" <<'PY'
-import pathlib, re, sys
-path, candidate = pathlib.Path(sys.argv[1]), sys.argv[2]
-text = path.read_text()
-text, count = re.subn(r'llm4cj = \{ git = "([^"]+)", tag = "[^"]+" \}', rf'llm4cj = {{ git = "\1", commitId = "{candidate}" }}', text)
-if count != 1:
-    raise SystemExit("transcript consumer dependency shape drifted")
-path.write_text(text)
-PY
+python3 "$root/scripts/bind_consumer.py" "$transcript_consumer_root/cjpm.toml" commitId "$candidate"
 python3 "$root/scripts/consumer_compile.py" "$transcript_consumer_root" bash -euo pipefail -s -- "$candidate" <<'SH'
   candidate=$1
   cjpm check

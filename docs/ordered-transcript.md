@@ -6,7 +6,7 @@ v0.3.0 的请求以 `LlmWireTranscript` 保存一份输入事实。`LlmWireIniti
 
 `LlmWireToolDeclaration` 保存完整 `LlmWireTool`、显式 version 和 deferred 标记。`LlmWireToolDefinitionIdentity` 用名称及版本引用定义。deferred 声明先加入池但不进入 active 视图；激活后才可调用。首次声明、激活、撤销分别要求能力，声明后再调用的时序不能省略。重复同定义声明保持幂等；同名不同定义确定失败。定义替换和池扩展在当前内置契约中不支持。
 
-历史调用按当时的有效定义验证，因此先调用 A、返回结果、再撤销 A 是合法历史。撤销后生成的新调用不能使用 A。`effectiveTools` 只读视图供新回复参数验证使用，不得用它替代逐时点历史验证。参数校验仍使用 `validateReplyToolInputs` 的 Disabled/ValidateSupportedSubset/Strict 三态，不另造 schema 校验器。
+历史调用按当时的有效定义验证，因此先调用 A、返回结果、再撤销 A 是合法历史。撤销后生成的新调用不能使用 A。`effectiveTools` 返回 `LlmWireResult<Array<LlmWireToolDefinition>>`，历史重放失败时返回 `Err`。成功得到的只读视图供新回复参数验证使用，不得用它替代逐时点历史验证。参数校验仍使用 `validateReplyToolInputs` 的 Disabled/ValidateSupportedSubset/Strict 三态，不另造 schema 校验器。
 
 原生映射必须同时满足 dialect 契约、model capability 与绑定 model/endpoint/dialect/contract version 的 endpoint profile。配置未证实支持的端点时，不应设置动态能力。即使配置允许，服务端仍可能拒绝；原错误及已观测 usage 必须返回给调用方，库不会改写历史后重试。
 

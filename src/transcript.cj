@@ -79,7 +79,9 @@ public class LlmWireTranscript {
         checks.charge(count: cacheBreakpointsValue.size)
         for (item in itemsValue) { chargeItemInspection(checks, item) }
     }
-    public prop effectiveTools: Array<LlmWireToolDefinition> { get() { replayTranscript(this).activeTools } }
+    public prop effectiveTools: LlmWireResult<Array<LlmWireToolDefinition>> {
+        get() { wireResult({ => replayTranscript(this).activeTools }) }
+    }
     public func append(item: LlmWireInputItem): LlmWireTranscript {
         let result = ArrayList<LlmWireInputItem>()
         for (value in itemsValue) { result.add(value) }

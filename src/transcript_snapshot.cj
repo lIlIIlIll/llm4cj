@@ -301,7 +301,7 @@ func snapshotBlock(block: LlmWireBlock, version!: Int64 = 2): JsonNode {
         ]))
         case LlmWireBlock.ToolResult(result) => ("tool_result", snapshotToolResult(result, version: version))
         case LlmWireBlock.Refusal(refusal) => ("refusal", snapshotRefusal(refusal))
-        case LlmWireBlock.NativeReplay(replay) => ("native_replay", parseWireJson(replay.snapshot()))
+        case LlmWireBlock.NativeReplay(replay) => ("native_replay", replay.snapshotNode())
         case LlmWireBlock.Opaque(opaque) => ("opaque", wireJsonObject([
             WireJsonField("native_type", wireJsonString(opaque.nativeType)),
             WireJsonField("complete", wireJsonBool(opaque.completion == LlmWireOpaqueCompletion.Complete)),

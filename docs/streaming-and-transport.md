@@ -2,7 +2,7 @@
 
 Chat 的 fixed/stream 路径先验证 usage 和全部 choice 头；同一 packet 的资源不足终态优先于其 payload/logprobs，并返回可重试的 provider failure。stream 仍要求 `[DONE]`，此前只接受 usage-only 尾块。工具调用必须实际观测到 `type: "function"` 才能进入最终 canonical reply；流中 type 可以延后出现，后续缺省或 null 不清除已观测类型。continuation 还要求同一 choice 内调用 ID 唯一，截断诊断不能绕过此准入。
 
-把 HTTP body 的任意字节分片直接送给 `codec.newStreamDecoder().push`，网络 EOF 后调用 `finish`。公开 decoder 同时拥有 UTF-8、SSE framing、协议状态机和 canonical assembler；尾 CR 等只能在 EOF 判断的 framing 状态不会被 adapter 丢失。`newHttpStreamDecoder` 还接收 HTTP status、headers 和当前时间，非 2xx body 在有界缓存后统一生成 provider failure。任一层首次失败都会 poison decoder，后续调用稳定返回 `llm.stream_failed`。
+从 `codec.newStreamDecoder()` 的 `Ok(decoder)` 取得解码器，把 HTTP body 的任意字节分片送给 `decoder.push`，网络 EOF 后调用 `finish`。公开 decoder 同时拥有 UTF-8、SSE framing、协议状态机和 canonical assembler；尾 CR 等只能在 EOF 判断的 framing 状态不会被 adapter 丢失。`newHttpStreamDecoder` 还接收 HTTP status、headers 和当前时间，非 2xx body 在有界缓存后统一生成 provider failure。任一层首次失败都会 poison decoder，后续调用稳定返回 `llm.stream_failed`。
 
 `LlmWireEvent` 是带 payload 的封闭 enum。位置由 `LlmWireEventIdentity` 保存可选的 block、output、content、summary、choice 与 tool-call index，不使用数值 sentinel；工具 identity 由 `LlmWireToolIdentity` 绑定位置、call ID 和 name。usage、citation、refusal details、choice completion、provider failure 与 terminal 都有可直接消费的 payload。delta 在 terminal 验证前是 provisional observation；只有 `TerminalObserved(Completed(...))` 中的 canonical reply 是已提交结果。
 

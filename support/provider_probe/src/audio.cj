@@ -20,10 +20,10 @@ func audioProbeFormatName(format: LlmWireAudioFormat): String {
 }
 func audioProbeCodec(model!: String = "gpt-audio-1.5"): LlmWireCodec {
     let formats = [LlmWireAudioFormat.Wav, LlmWireAudioFormat.Mp3, LlmWireAudioFormat.Aac, LlmWireAudioFormat.Flac, LlmWireAudioFormat.Opus, LlmWireAudioFormat.Pcm16]
-    openAiChatCodec(openAiChatModelProfile(model, capabilities: LlmWireCapabilities(
+    probeValue(openAiChatCodec(probeValue(openAiChatModelProfile(model, capabilities: LlmWireCapabilities(
         input: LlmWireInputCapabilities(modalities: [LlmWireInputModality.Text, LlmWireInputModality.Audio]),
         audio: LlmWireAudioCapabilities(inputFormats: [LlmWireAudioFormat.Wav, LlmWireAudioFormat.Mp3],
-            fixedOutputFormats: formats, streamOutputFormats: formats, voices: [LlmWireAudioVoice.Alloy], assistantReplay: true))))
+            fixedOutputFormats: formats, streamOutputFormats: formats, voices: [LlmWireAudioVoice.Alloy], assistantReplay: true))))))
 }
 func audioProbeRequest(format: String): LlmWireRequest {
     let input = probeValue(LlmWireAudioInputBlock.fromBytes(LlmWireAudioFormat.Wav, [0u8, 1u8, 2u8, 3u8, 254u8, 255u8]))
@@ -32,10 +32,10 @@ func audioProbeRequest(format: String): LlmWireRequest {
         audioOutput: Some(LlmWireAudioOutputOptions(audioProbeFormat(format), LlmWireAudioVoice.Alloy)))
 }
 func encodeAudio(format: String, streaming: Bool): Int64 {
-    println(materializedJson(probeValue(audioProbeCodec().encodeRequest(audioProbeRequest(format), streaming: streaming).materialize())).stringify()); 0
+    println(materializedJson(probeValue(probeValue(audioProbeCodec().encodeRequest(audioProbeRequest(format), streaming: streaming)).materialize())).stringify()); 0
 }
 func inspectAudioFixed(format: String, path: String): Int64 {
-    let codec = audioProbeCodec(); let context = codec.encodeRequest(audioProbeRequest(format)).responseContext
+    let codec = audioProbeCodec(); let context = probeValue(codec.encodeRequest(audioProbeRequest(format))).responseContext
     let output = match (codec.decodeResponse(LlmWireHttpResponse(200, [], readBytes(path)), responseContext: Some(context))) {
         case LlmWireResult.Ok(LlmWireResponseState.Terminal(terminal)) => inspectionJson("openai-chat-audio-" + format, terminal)
         case LlmWireResult.Err(error) => inspectionError(error)
@@ -44,7 +44,7 @@ func inspectAudioFixed(format: String, path: String): Int64 {
     println(output.stringify()); 0
 }
 func inspectAudioStream(format: String, path: String, width: Int64): Int64 {
-    let codec = audioProbeCodec(); let context = codec.encodeRequest(audioProbeRequest(format), streaming: true).responseContext
+    let codec = audioProbeCodec(); let context = probeValue(codec.encodeRequest(audioProbeRequest(format), streaming: true)).responseContext
     let output = match (decodeSse(codec, readBytes(path), width, false, responseContext: Some(context)).result) {
         case LlmWireResult.Ok(terminal) => inspectionJson("openai-chat-audio-" + format, terminal)
         case LlmWireResult.Err(error) => inspectionError(error)

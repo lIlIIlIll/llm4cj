@@ -152,7 +152,7 @@ func blockJson(value: LlmWireOutputBlock): LlmWireJson {
             let fields = ArrayList<LlmWireJsonField>(); fields.add(jf("call_id", js(value.callId))); fields.add(jf("name", js(value.name))); fields.add(jf("arguments", argumentsJson(value.arguments)))
             if (value.kind == LlmWireToolKind.Custom) { fields.add(jf("tool_kind", js("custom"))) }
             ("tool_call", jo(fields.toArray()))
-        case LlmWireOutputBlock.NativeReplay(value) => ("native_replay", jp(value.snapshot()))
+        case LlmWireOutputBlock.NativeReplay(value) => ("native_replay", jp(probeValue(value.snapshot())))
         case LlmWireOutputBlock.Audio(value) => ("audio", jo([
             jf("format", js(audioProbeFormatName(value.format))), jf("id", js(value.id)), jf("transcript", js(value.transcript)),
             jf("expires_at", ji(value.expiresAtEpochSeconds)), jf("bytes", ja(value.bytes.map({ byte: Byte => ji(Int64(byte)) }))),
@@ -216,13 +216,13 @@ func projectionJson(name: String, result: LlmWireResult<Array<LlmWireMessage>>):
         if (!results.isEmpty()) { history.add(LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, results.toArray()))) }
         history.add(LlmWireInputItem.Message(userMessage("next")))
         let request = probeRequest(name, LlmWireTranscript(LlmWireInitialContext(tools: declarations.toArray()), items: history.toArray()))
-        let encoded = probeValue(inspectionCodecFor(name, tools: !declarations.isEmpty()).encodeRequest(request, streaming: name == "openai-codex-responses")
+        let encoded = probeValue(probeValue(inspectionCodecFor(name, tools: !declarations.isEmpty()).encodeRequest(request, streaming: name == "openai-codex-responses"))
             .materialize(nowEpochSeconds: if (isAudioProbe(name)) { Some(99) } else { None }))
         jo([jf("kind", js("ok")), jf("snapshot", jp(snapshot)), jf("restored_snapshot", jp(probeValue(restored.snapshot()))), jf("encoded", materializedJson(encoded))])
     } catch (error: LlmWireError) { projectionError(error) }
 }
 func continuationJson(name: String, reply: LlmWireReply): LlmWireJson {
-    let defaultProjection = try { projectionJson(name, LlmWireResult.Ok(reply.toContinuationInput())) } catch (error: LlmWireError) { projectionError(error) }
+    let defaultProjection = projectionJson(name, reply.toContinuationInput())
     jo([jf("default", defaultProjection), jf("choices", ja(reply.choices.map({ choice: LlmWireChoice =>
         jo([jf("index", ji(choice.index)), jf("result", projectionJson(name, reply.toContinuationInput(choice.index)))])
     })))])
@@ -262,7 +262,10 @@ class ProbeStreamResult {
 // Retain the terminal from push; finish need not repeat it. Preserve legacy exit codes.
 func decodeSse(codec: LlmWireCodec, bytes: Array<Byte>, chunkBytes: Int64, cancel: Bool, responseContext!: ?LlmWireResponseContext = None): ProbeStreamResult {
     if (chunkBytes < 1 || chunkBytes > 65536) { throw IllegalArgumentException("invalid chunk size") }
-    let decoder = codec.newStreamDecoder(sseLimits: LlmWireSseLimits(maxEventsPerPush: 4096), responseContext: responseContext)
+    let decoder = match (codec.newStreamDecoder(sseLimits: LlmWireSseLimits(maxEventsPerPush: 4096), responseContext: responseContext)) {
+        case LlmWireResult.Ok(value) => value
+        case LlmWireResult.Err(error) => return ProbeStreamResult(LlmWireResult.Err(error), pushFailed: true)
+    }
     var terminal: ?LlmWireTerminal = None
     var offset: Int64 = 0
     while (offset < bytes.size) {
@@ -304,8 +307,8 @@ func inspectStream(name: String, path: String, chunkBytes: Int64, cancel: Bool):
     println(output.stringify()); 0
 }
 func inspectWebSocket(name: String, path: String, legacy: Bool): Int64 {
-    let session = inspectionCodecFor(name, tools: true).newResponsesWebSocketSession()
-    let _ = session.prepare(probeRequest(name, LlmWireTranscript(items: messageItems([userMessage("hello")]))))
+    let session = probeValue(inspectionCodecFor(name, tools: true).newResponsesWebSocketSession())
+    let _ = probeValue(session.prepare(probeRequest(name, LlmWireTranscript(items: messageItems([userMessage("hello")])))))
     var terminal: ?LlmWireTerminal = None
     for (event in String.fromUtf8(readBytes(path)).split('\n') where event != "") {
         match (session.push(event.toArray())) {
@@ -328,7 +331,7 @@ func inspectWebSocket(name: String, path: String, legacy: Bool): Int64 {
     }
     try {
         let history = ArrayList<LlmWireInputItem>(); history.add(LlmWireInputItem.Message(userMessage("hello")))
-        for (message in completed.toContinuationInput()) { history.add(LlmWireInputItem.Message(message)) }
+        for (message in probeValue(completed.toContinuationInput())) { history.add(LlmWireInputItem.Message(message)) }
         let declarations = ArrayList<LlmWireToolDeclaration>(); let results = ArrayList<LlmWireBlock>(); let names = HashSet<String>()
         var hasCustom = false
         for (block in completed.blocks) { match (block) { case LlmWireOutputBlock.ToolCall(call) => if (call.kind == LlmWireToolKind.Custom) { hasCustom = true }; case _ => () } }
@@ -344,7 +347,7 @@ func inspectWebSocket(name: String, path: String, legacy: Bool): Int64 {
             history.add(LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, results.toArray())))
         }
         history.add(LlmWireInputItem.Message(userMessage("next")))
-        let next = jp(String.fromUtf8(session.prepare(probeRequest(name, LlmWireTranscript(LlmWireInitialContext(tools: declarations.toArray()), items: history.toArray()))).body))
+        let next = jp(String.fromUtf8(probeValue(session.prepare(probeRequest(name, LlmWireTranscript(LlmWireInitialContext(tools: declarations.toArray()), items: history.toArray())))).body))
         if (legacy) { println(next.stringify()) } else {
             println(jo([jf("result", inspectionJson(name, LlmWireTerminal.Completed(completed))), jf("next_request", next)]).stringify())
         }

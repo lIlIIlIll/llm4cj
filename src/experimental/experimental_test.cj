@@ -4,17 +4,21 @@ import llm4cj.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
+func testWireValue<T>(result: LlmWireResult<T>): T {
+    match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }
+}
+
 func messageItems(messages: Array<LlmWireMessage>): Array<LlmWireInputItem> {
     messages.map({message: LlmWireMessage => LlmWireInputItem.Message(message)})
 }
 
 func prewarmCodec(): LlmWireCodec {
-    anthropicMessagesCodec(anthropicMessagesModelProfile(
+    testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile(
         "claude-test",
         capabilities: LlmWireCapabilities(cache: LlmWireCacheCapabilities(
             lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault, LlmWirePromptCacheLifetime.OneHour]
         ))
-    ))
+    ))))
 }
 
 func prewarmRequest(
@@ -52,7 +56,11 @@ class Llm4CjExperimentalTests {
             LlmWireRequestStyle.OpenAiChat,
             LlmWireOutputTokenField.MaxCompletionTokens
         ))
-        let codec = customDialectCodec(LlmWireProtocol.ChatCompletions, dialect)
+        match (customDialectCodec(LlmWireProtocol.Messages, dialect)) {
+            case LlmWireResult.Err(error) => @Expect(error.code, "llm.dialect_protocol_mismatch")
+            case _ => @Fail("mismatched custom dialect must return Err")
+        }
+        let codec = testWireValue(customDialectCodec(LlmWireProtocol.ChatCompletions, dialect))
         @Expect(codec.dialect.compatibilityId, "example.chat.v1")
 
         expectExperimentalError("llm.dialect_identity_reserved", { =>
@@ -109,8 +117,8 @@ class Llm4CjExperimentalTests {
 
     @TestCase
     func cachePrewarmAcceptsAnExplicitStablePrefix() {
-        let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("claude-test", capabilities:
-            LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.OneHour], explicitBreakpoints: true))))
+        let codec = testWireValue(anthropicMessagesCodec(testWireValue(anthropicMessagesModelProfile("claude-test", capabilities:
+            LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.OneHour], explicitBreakpoints: true))))))
         let transcript = LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "stable prefix")]),
             items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("warm"))])]),
             cacheBreakpoints: [LlmWireCacheBreakpoint(LlmWireCachePosition.InitialInstruction(0), lifetime: LlmWirePromptCacheLifetime.OneHour)])
@@ -159,7 +167,7 @@ class Llm4CjExperimentalTests {
             case _ => @Fail("uncached pre-warm must fail")
         }
 
-        let openAi = openAiResponsesCodec(openAiResponsesModelProfile("gpt"))
+        let openAi = testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("gpt"))))
         match (prepareAnthropicCachePrewarm(openAi, LlmWireRequest("gpt", LlmWireTranscript(LlmWireInitialContext(), items: messageItems([LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("warm"))])])), maxOutputTokens: Some(0), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault)))) {
             case LlmWireResult.Err(error) => @Expect(error.code, "llm.cache_prewarm_dialect_unsupported")
             case _ => @Fail("non-Anthropic pre-warm must fail")

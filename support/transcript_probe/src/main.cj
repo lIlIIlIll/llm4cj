@@ -6,6 +6,10 @@ import std.convert.*
 import std.fs.*
 import std.io.*
 
+func wireValue<T>(result: LlmWireResult<T>): T {
+    match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }
+}
+
 func jsonString(value: String): LlmWireJson {
     match (LlmWireJson.string(value)) { case LlmWireResult.Ok(item) => item; case LlmWireResult.Err(error) => throw error }
 }
@@ -56,9 +60,9 @@ func codecFor(path: String, model: String, endpoint: String): LlmWireCodec {
     let cacheLifetimes: Array<LlmWirePromptCacheLifetime> = if (path == "kimi-chat") { [] } else { [LlmWirePromptCacheLifetime.ProviderDefault] }
     let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true), cache: LlmWireCacheCapabilities(lifetimes: cacheLifetimes))
     match (path) {
-        case "openai-responses" => openAiResponsesCodec(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))
-        case "anthropic-messages" => anthropicMessagesCodec(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))
-        case _ => kimiChatCodec(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))
+        case "openai-responses" => wireValue(openAiResponsesCodec(wireValue(openAiResponsesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))))
+        case "anthropic-messages" => wireValue(anthropicMessagesCodec(wireValue(anthropicMessagesModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))))
+        case _ => wireValue(kimiChatCodec(wireValue(kimiChatModelProfile(model, capabilities: capabilities, endpoint: endpoint, endpointProfile: Some(profile)))))
     }
 }
 
@@ -98,8 +102,8 @@ func encode(path: String, model: String, endpoint: String, arm: String, seed: St
         case "automatic-default" => LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault)
         case _ => return 2
     }
-    let plan = match (codecFor(path, model, endpoint).encodeRequest(LlmWireRequest(model, transcript,
-        maxOutputTokens: Some(maxTokens), promptCache: promptCache, toolChoice: LlmWireToolChoice.NoTools)).materialize()) {
+    let plan = match (wireValue(codecFor(path, model, endpoint).encodeRequest(LlmWireRequest(model, transcript,
+        maxOutputTokens: Some(maxTokens), promptCache: promptCache, toolChoice: LlmWireToolChoice.NoTools))).materialize()) {
         case LlmWireResult.Ok(value) => value
         case LlmWireResult.Err(error) => println(jsonObject([LlmWireJsonField("error", jsonString(error.code))]).stringify()); return 3
     }

@@ -14,18 +14,18 @@ func cacheFixtureCodec(name: String): LlmWireCodec {
         tools: LlmWireToolCapabilities(enabled: true),
         cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.ProviderDefault, LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour],
             explicitBreakpoints: name != "missing-capability"))
-    if (name == "deepseek-rejected") { return deepSeekMessagesCodec(deepSeekMessagesModelProfile("fixture-model", capabilities: capabilities)) }
+    if (name == "deepseek-rejected") { return probeValue(deepSeekMessagesCodec(probeValue(deepSeekMessagesModelProfile("fixture-model", capabilities: capabilities)))) }
     if (name == "spoof-rejected") {
-        return customDialectCodec(LlmWireProtocol.Messages, LlmWireStandardDialect(LlmWireDialectContract(
+        return probeValue(customDialectCodec(LlmWireProtocol.Messages, LlmWireStandardDialect(LlmWireDialectContract(
             "fixture.cache.spoof", LlmWireProtocol.Messages, LlmWireRequestStyle.AnthropicMessages, LlmWireOutputTokenField.MaxTokens,
             promptCacheStyle: LlmWirePromptCacheStyle.Anthropic, promptCacheLifetimes: [LlmWirePromptCacheLifetime.FiveMinutes])),
-            capabilities: capabilities)
+            capabilities: capabilities))
     }
     let endpoint = LlmWireEndpointProfile("fixture.cache", "fixture-model", "anthropic.messages.v1", "https://example.test/v1/messages", 1,
         LlmWireContextUpdateCapabilities(appendSystemInstruction: true, toolActivation: true, toolDeactivation: true, deferredToolPool: true),
         "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages", "2026-10-18")
-    anthropicMessagesCodec(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities,
-        endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+    probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities,
+        endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
 }
 
 func cacheFixture(name: String): LlmWireTranscript {
@@ -97,11 +97,11 @@ func inspectCache(name: String, mode: String): Int64 {
         let automatic = name == "automatic-three" || name == "automatic-four" || name == "ttl-conflict"
         let cache = if (automatic) { LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.FiveMinutes) } else { LlmWirePromptCache.ProviderDefault }
         let request = if (mode == "builder") {
-            let builder = codec.newRequestBuilder(model: "fixture-model")
-            builder.setTranscript(transcript); builder.setMaxOutputTokens(Some(32)); builder.setPromptCache(cache)
+            let builder = probeValue(codec.newRequestBuilder(model: "fixture-model"))
+            probeValue(builder.setTranscript(transcript)); probeValue(builder.setMaxOutputTokens(Some(32))); probeValue(builder.setPromptCache(cache))
             probeValue(builder.build())
         } else { LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32), promptCache: cache) }
-        let prepared = codec.encodeRequest(request)
+        let prepared = probeValue(codec.encodeRequest(request))
         let materialized = probeValue(prepared.materialize())
         let headers = ArrayList<LlmWireJson>()
         for (header in materialized.headers) { headers.add(jo([jf("name", js(header.name)), jf("value", js(header.value))])) }

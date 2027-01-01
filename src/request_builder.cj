@@ -22,38 +22,48 @@ public class LlmWireRequestBuilder {
 
     init(codec: LlmWireCodec, model: String) { this.codec = codec; this.model = model }
 
-    public func setInitialContext(context: LlmWireInitialContext): Unit {
-        requireNoItems()
-        try { validateInitialShape(context) }
-        catch (error: LlmWireError) { throw withCodecContext(error, codec, LlmTransportPhase.Encode) }
-        let candidate = LlmWireInitialContext(instructions: context.instructions, tools: context.tools)
-        validateCacheBreakpointStructure(candidate, [], cacheBreakpoints)
-        initialContext = candidate
+    public func setInitialContext(context: LlmWireInitialContext): LlmWireResult<Unit> {
+        codec.result(LlmTransportPhase.Encode, { =>
+            requireNoItems()
+            validateInitialShape(context)
+            validateCacheBreakpointStructure(context, [], cacheBreakpoints)
+            initialContext = context
+        })
     }
-    public func setTranscript(value: LlmWireTranscript): Unit {
-        requireNoItems()
-        try { validateInitialShape(value.initialContext) }
-        catch (error: LlmWireError) { throw withCodecContext(error, codec, LlmTransportPhase.Encode) }
-        let candidateContext = LlmWireInitialContext(instructions: value.initialContext.instructions, tools: value.initialContext.tools)
-        let candidateItems = value.items
-        for (index in 0..candidateItems.size) {
-            validateItemShape(candidateItems[index], index)
-        }
-        let candidate = ArrayList<LlmWireInputItem>()
-        for (item in candidateItems) { candidate.add(item) }
-        initialContext = candidateContext
-        items = candidate
-        cacheBreakpoints = value.cacheBreakpoints
+
+    public func setTranscript(value: LlmWireTranscript): LlmWireResult<Unit> {
+        codec.result(LlmTransportPhase.Encode, { =>
+            requireNoItems()
+            validateInitialShape(value.initialContext)
+            let candidateItems = value.items
+            for (index in 0..candidateItems.size) { validateItemShape(candidateItems[index], index) }
+            let candidate = ArrayList<LlmWireInputItem>()
+            for (item in candidateItems) { candidate.add(item) }
+            initialContext = value.initialContext
+            items = candidate
+            cacheBreakpoints = value.cacheBreakpoints
+        })
     }
-    public func append(item: LlmWireInputItem): Unit {
-        validateItemShape(item, items.size)
-        items.add(copyTranscriptItem(item))
+
+    public func append(item: LlmWireInputItem): LlmWireResult<Unit> {
+        codec.result(LlmTransportPhase.Encode, { =>
+            validateItemShape(item, items.size)
+            items.add(copyTranscriptItem(item))
+        })
     }
-    public func appendMessage(message: LlmWireMessage): Unit { append(LlmWireInputItem.Message(message)) }
+
+    public func appendMessage(message: LlmWireMessage): LlmWireResult<Unit> {
+        append(LlmWireInputItem.Message(message))
+    }
+
+    private func rejected(error: LlmWireError): LlmWireResult<Unit> {
+        LlmWireResult.Err(withCodecContext(error, codec, LlmTransportPhase.Encode))
+    }
+
     private func requireNoItems(): Unit {
         if (items.size != 0) {
-            throw withCodecContext(LlmWireError(LlmWireErrorKind.InvalidState, "llm.initial_context_already_started", "initial context must be assigned before transcript items",
-                inputItemIndex: items.size), codec, LlmTransportPhase.Encode)
+            throw LlmWireError(LlmWireErrorKind.InvalidState, "llm.initial_context_already_started", "initial context must be assigned before transcript items",
+                inputItemIndex: items.size)
         }
     }
     private func validateInitialShape(context: LlmWireInitialContext): Unit {
@@ -84,50 +94,58 @@ public class LlmWireRequestBuilder {
                 case _ => ()
             }
         }
-        catch (error: LlmWireError) { throw withCodecContext(withInputItemContext(error, itemIndex), codec, LlmTransportPhase.Encode) }
+        catch (error: LlmWireError) { throw withInputItemContext(error, itemIndex) }
     }
 
-    public func setThinking(mode: LlmWireThinkingMode, effort!: LlmWireReasoningEffort = LlmWireReasoningEffort.ProviderDefault): Unit {
+    public func setThinking(mode: LlmWireThinkingMode, effort!: LlmWireReasoningEffort = LlmWireReasoningEffort.ProviderDefault): LlmWireResult<Unit> {
         if (let LlmWireThinkingMode.Budget(tokens) <- mode) {
-            if (tokens < 1024) { throw LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.thinking_budget_invalid", "thinking budget must be at least 1024 tokens") }
+            if (tokens < 1024) { return rejected(LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.thinking_budget_invalid", "thinking budget must be at least 1024 tokens")) }
         }
         if (mode == LlmWireThinkingMode.Disabled && effort != LlmWireReasoningEffort.ProviderDefault) {
-            throw LlmWireError(LlmWireErrorKind.Unsupported, "llm.reasoning_effort_mode_unsupported", "disabled thinking cannot use a reasoning effort")
+            return rejected(LlmWireError(LlmWireErrorKind.Unsupported, "llm.reasoning_effort_mode_unsupported", "disabled thinking cannot use a reasoning effort"))
         }
         this.thinkingMode = mode; this.reasoningEffort = effort
+        LlmWireResult.Ok(())
     }
 
-    public func setMaxOutputTokens(value: ?Int64): Unit {
-        match (value) { case Some(tokens) => if (tokens <= 0) { throw LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.max_output_tokens_invalid", "maxOutputTokens must be positive") }; case None => () }
+    public func setMaxOutputTokens(value: ?Int64): LlmWireResult<Unit> {
+        if (let Some(tokens) <- value) {
+            if (tokens <= 0) { return rejected(LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.max_output_tokens_invalid", "maxOutputTokens must be positive")) }
+        }
         maxOutputTokens = value
+        LlmWireResult.Ok(())
     }
 
     public func setParallelToolCalls(value: ?Bool): Unit { parallelToolCalls = value }
     public func setServiceTier(value: LlmWireServiceTier): Unit { serviceTier = value }
     public func setGenerationSpeed(value: LlmWireGenerationSpeed): Unit { generationSpeed = value }
-    public func setPromptCache(value: LlmWirePromptCache, routingKey!: ?String = None): Unit {
-        match (routingKey) { case Some(key) => if (key == "") { throw LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.prompt_cache_routing_key_invalid", "prompt cache routing key must not be empty") }; case None => () }
+    public func setPromptCache(value: LlmWirePromptCache, routingKey!: ?String = None): LlmWireResult<Unit> {
+        if (routingKey == Some("")) { return rejected(LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.prompt_cache_routing_key_invalid", "prompt cache routing key must not be empty")) }
         promptCache = value; promptCacheRoutingKey = routingKey
+        LlmWireResult.Ok(())
     }
-    public func setCacheBreakpoints(values: Array<LlmWireCacheBreakpoint>): Unit {
-        try { validateCacheBreakpointStructure(initialContext, items.toArray(), values) }
-        catch (error: LlmWireError) { throw withCodecContext(error, codec, LlmTransportPhase.Encode) }
-        cacheBreakpoints = copyValues(values)
+    public func setCacheBreakpoints(values: Array<LlmWireCacheBreakpoint>): LlmWireResult<Unit> {
+        codec.result(LlmTransportPhase.Encode, { =>
+            validateCacheBreakpointStructure(initialContext, items.toArray(), values)
+            cacheBreakpoints = copyValues(values)
+        })
     }
     public func setToolChoice(value: LlmWireToolChoice): Unit { toolChoice = value }
     public func setStructuredOutput(value: LlmWireStructuredOutput): Unit { structuredOutput = value }
     public func setAudioOutput(value: ?LlmWireAudioOutputOptions): Unit { audioOutput = value }
 
     public func build(): LlmWireResult<LlmWireRequest> {
-        let request = LlmWireRequest(
-            model, LlmWireTranscript(initialContext, items: items.toArray(), cacheBreakpoints: cacheBreakpoints),
-            thinkingMode: thinkingMode, reasoningEffort: reasoningEffort, maxOutputTokens: maxOutputTokens,
-            parallelToolCalls: parallelToolCalls, serviceTier: serviceTier, generationSpeed: generationSpeed,
-            promptCache: promptCache, promptCacheRoutingKey: promptCacheRoutingKey,
-            toolChoice: toolChoice, structuredOutput: structuredOutput, audioOutput: audioOutput
-        )
-        try { validateWireRequest(codec, request); LlmWireResult.Ok(request) }
-        catch (error: LlmWireError) { LlmWireResult.Err(withCodecContext(error, codec, LlmTransportPhase.Encode)) }
+        codec.result(LlmTransportPhase.Encode, { =>
+            let request = LlmWireRequest(
+                model, LlmWireTranscript(initialContext, items: items.toArray(), cacheBreakpoints: cacheBreakpoints),
+                thinkingMode: thinkingMode, reasoningEffort: reasoningEffort, maxOutputTokens: maxOutputTokens,
+                parallelToolCalls: parallelToolCalls, serviceTier: serviceTier, generationSpeed: generationSpeed,
+                promptCache: promptCache, promptCacheRoutingKey: promptCacheRoutingKey,
+                toolChoice: toolChoice, structuredOutput: structuredOutput, audioOutput: audioOutput
+            )
+            validateWireRequest(codec, request)
+            request
+        })
     }
 
     public func reset(): Unit {

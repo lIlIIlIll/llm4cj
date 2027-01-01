@@ -17,14 +17,14 @@ func codecFor(name: String, model!: String = "probe-model", tools!: Bool = false
     let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: tools,
         customFormats: if (tools) { [LlmWireCustomToolFormatKind.Text, LlmWireCustomToolFormatKind.Regex, LlmWireCustomToolFormatKind.Lark] } else { [] }))
     match (name) {
-        case "openai-responses" => openAiResponsesCodec(openAiResponsesModelProfile(model, capabilities: capabilities))
-        case "openai-codex-responses" => openAiCodexResponsesCodec(openAiCodexResponsesModelProfile(model, capabilities: capabilities))
-        case "openai-chat" => openAiChatCodec(openAiChatModelProfile(model, capabilities: capabilities))
-        case "anthropic-messages" => anthropicMessagesCodec(anthropicMessagesModelProfile(model, capabilities: capabilities))
-        case "deepseek-responses" => deepSeekResponsesCodec(deepSeekResponsesModelProfile(model, capabilities: capabilities))
-        case "deepseek-chat" => deepSeekChatCodec(deepSeekChatModelProfile(model, capabilities: capabilities))
-        case "deepseek-messages" => deepSeekMessagesCodec(deepSeekMessagesModelProfile(model, capabilities: capabilities))
-        case "kimi-chat" => kimiChatCodec(kimiChatModelProfile(model, capabilities: capabilities))
+        case "openai-responses" => probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile(model, capabilities: capabilities))))
+        case "openai-codex-responses" => probeValue(openAiCodexResponsesCodec(probeValue(openAiCodexResponsesModelProfile(model, capabilities: capabilities))))
+        case "openai-chat" => probeValue(openAiChatCodec(probeValue(openAiChatModelProfile(model, capabilities: capabilities))))
+        case "anthropic-messages" => probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile(model, capabilities: capabilities))))
+        case "deepseek-responses" => probeValue(deepSeekResponsesCodec(probeValue(deepSeekResponsesModelProfile(model, capabilities: capabilities))))
+        case "deepseek-chat" => probeValue(deepSeekChatCodec(probeValue(deepSeekChatModelProfile(model, capabilities: capabilities))))
+        case "deepseek-messages" => probeValue(deepSeekMessagesCodec(probeValue(deepSeekMessagesModelProfile(model, capabilities: capabilities))))
+        case "kimi-chat" => probeValue(kimiChatCodec(probeValue(kimiChatModelProfile(model, capabilities: capabilities))))
         case _ => throw IllegalArgumentException("unknown dialect")
     }
 }
@@ -32,7 +32,7 @@ func codecFor(name: String, model!: String = "probe-model", tools!: Bool = false
 func encode(name: String, model: String, streaming: Bool): Int64 {
     let codec = codecFor(name, model: model)
     let request = probeRequest(name, LlmWireTranscript(items: messageItems([userMessage("hello")])), model: model)
-    let prepared = codec.encodeRequest(request, streaming: streaming || name == "openai-codex-responses")
+    let prepared = probeValue(codec.encodeRequest(request, streaming: streaming || name == "openai-codex-responses"))
     let materialized = match (prepared.materialize()) {
         case LlmWireResult.Ok(value) => value
         case LlmWireResult.Err(_) => return 3
@@ -83,7 +83,7 @@ func encodeCustomFixture(name: String, formatName: String): Int64 {
     let declaration = LlmWireToolDeclaration(LlmWireToolDefinition.Custom(LlmWireCustomTool("emit", description: "Emit text", format: format)))
     let transcript = LlmWireTranscript(LlmWireInitialContext(tools: [declaration]), items: messageItems([userMessage("hello")]))
     let request = probeRequest(name, transcript)
-    println(materializedJson(probeValue(inspectionCodecFor(name, tools: true).encodeRequest(request, streaming: name == "openai-codex-responses").materialize())).stringify())
+    println(materializedJson(probeValue(probeValue(inspectionCodecFor(name, tools: true).encodeRequest(request, streaming: name == "openai-codex-responses")).materialize())).stringify())
     0
 }
 

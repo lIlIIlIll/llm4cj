@@ -40,7 +40,10 @@ llm4cj checkout only in that temporary dependency manifest, and builds/tests
 All manifests and lock files pin published llm4cj source commit
 `b8bd5b6fd41349900a3806212c63f62694379385`. The `--git-pin` gate resolves and
 builds that Git dependency directly; the default mode uses a temporary local
-path for development. The v0.3.0 release tag is pending publication. Recovery
+path for development. Only local mode also applies `result-migration.patch`
+to consume the post-RC1 `LlmWireResult` APIs. It propagates errors through
+the adapter's existing error handling and rejects audio and custom tool
+inputs that this historical adapter cannot represent. Recovery
 uses `feat/ordered-transcript-issue-27`; the wiped local implementation's original
 commit is not reused or claimed to be remotely available.
 

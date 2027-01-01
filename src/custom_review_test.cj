@@ -11,8 +11,8 @@ private func customReviewValue<T>(result: LlmWireResult<T>): T {
 private func customReviewCodec(codex: Bool): LlmWireCodec {
     let caps = LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true,
         customFormats: [LlmWireCustomToolFormatKind.Text]))
-    if (codex) { openAiCodexResponsesCodec(openAiCodexResponsesModelProfile("model", capabilities: caps)) }
-    else { openAiResponsesCodec(openAiResponsesModelProfile("model", capabilities: caps)) }
+    if (codex) { testWireValue(openAiCodexResponsesCodec(testWireValue(openAiCodexResponsesModelProfile("model", capabilities: caps)))) }
+    else { testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model", capabilities: caps)))) }
 }
 
 private func customReviewItem(callId!: String = "call_1", name!: String = "run", id!: String = "item_1", extra!: String = "", function!: Bool = false): String {
@@ -57,16 +57,16 @@ private func customReviewReply(codec: LlmWireCodec, items: Array<String>, status
     events.add("{\"type\":\"response." + status + "\",\"sequence_number\":" + events.size.toString() + ",\"response\":" + body + "}")
     var update = LlmWireStreamUpdate()
     if (lane == 1) {
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         for (event in events) { update = customReviewValue(decoder.push("data: " + event + "\n\n")) }
         let _ = customReviewValue(decoder.finish())
     } else {
         let declaration = LlmWireToolDeclaration(LlmWireToolDefinition.Custom(LlmWireCustomTool("run")))
-        let session = codec.newResponsesWebSocketSession()
+        let session = testWireValue(codec.newResponsesWebSocketSession())
         let request = LlmWireRequest("model", LlmWireTranscript(LlmWireInitialContext(tools: [declaration]), items: [
             LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("run"))]))
         ]))
-        let _ = session.prepare(request)
+        let _ = testWireValue(session.prepare(request))
         for (event in events) { update = customReviewValue(session.push(event.toArray())) }
     }
     match (update.terminal.getOrThrow()) {

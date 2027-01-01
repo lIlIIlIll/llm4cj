@@ -3,6 +3,10 @@ package llm4cj_stream_benchmark
 import llm4cj.*
 import std.time.*
 
+func wireValue<T>(result: LlmWireResult<T>): T {
+    match (result) { case LlmWireResult.Ok(value) => value; case LlmWireResult.Err(error) => throw error }
+}
+
 func repeatedAscii(size: Int64): String {
     let value = StringBuilder()
     for (_ in 0..size) { value.append("a") }
@@ -10,7 +14,7 @@ func repeatedAscii(size: Int64): String {
 }
 
 func benchmark(name: String, fragmentBytes: Int64, totalBytes: Int64): Unit {
-    let decoder = anthropicMessagesCodec(anthropicMessagesModelProfile("claude")).newStreamDecoder()
+    let decoder = wireValue(wireValue(anthropicMessagesCodec(wireValue(anthropicMessagesModelProfile("claude")))).newStreamDecoder())
     let fragment = repeatedAscii(fragmentBytes)
     let argumentEnvelopeBytes: Int64 = 12
     let payloadBytes = if (totalBytes > argumentEnvelopeBytes) { totalBytes - argumentEnvelopeBytes } else { 0 }

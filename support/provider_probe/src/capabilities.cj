@@ -15,7 +15,7 @@ func capabilityFixtureInput(scenario: String, dialect: String): (LlmWireCodec, L
         case "valid" => (codecFor(dialect, model: "fixture-model"), probeRequest(dialect, LlmWireTranscript(items: [user])), dialect == "openai-codex-responses")
         case "multiple" =>
             let tool = LlmWireToolDeclaration(LlmWireTool("lookup", "private-description", jp("{}")))
-            (openAiResponsesCodec(openAiResponsesModelProfile("fixture-model"), provider: "Bearer private-token"),
+            (probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile("fixture-model")), provider: "Bearer private-token")),
                 LlmWireRequest("fixture-model", LlmWireTranscript(items: [LlmWireInputItem.ToolDeclaration(tool), user]),
                     thinkingMode: LlmWireThinkingMode.Budget(512), reasoningEffort: LlmWireReasoningEffort.High,
                     maxOutputTokens: Some(256), parallelToolCalls: Some(true), serviceTier: LlmWireServiceTier.Priority,
@@ -23,29 +23,29 @@ func capabilityFixtureInput(scenario: String, dialect: String): (LlmWireCodec, L
                     structuredOutput: LlmWireStructuredOutput.JsonObject), false)
         case "malformed" =>
             let transcript = LlmWireTranscript(items: [LlmWireInputItem.ToolActivation(LlmWireToolDefinitionIdentity("private_tool")), user])
-            (openAiResponsesCodec(openAiResponsesModelProfile("fixture-model")), LlmWireRequest("fixture-model", transcript,
+            (probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile("fixture-model")))), LlmWireRequest("fixture-model", transcript,
                 thinkingMode: LlmWireThinkingMode.Budget(1), reasoningEffort: LlmWireReasoningEffort.High,
                 parallelToolCalls: Some(true), toolChoice: LlmWireToolChoice.Required,
                 structuredOutput: LlmWireStructuredOutput.JsonObject, promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ThirtyMinutes)), false)
         case "unknown" =>
             let capabilities = LlmWireCapabilities(output: LlmWireOutputCapabilities(generationSpeeds: [LlmWireGenerationSpeed.Fast]))
-            (anthropicMessagesCodec(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities)),
+            (probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities)))),
                 LlmWireRequest("fixture-model", LlmWireTranscript(items: [user]), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast), false)
         case "fast-undeclared" =>
-            (anthropicMessagesCodec(anthropicMessagesModelProfile("fixture-model")),
+            (probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile("fixture-model")))),
                 LlmWireRequest("fixture-model", LlmWireTranscript(items: [user]), maxOutputTokens: Some(32), generationSpeed: LlmWireGenerationSpeed.Fast), false)
         case "fast-budget-invalid" =>
             let capabilities = LlmWireCapabilities(thinking: LlmWireThinkingCapabilities(modes: [LlmWireThinkingMode.Budget(1024)]),
                 output: LlmWireOutputCapabilities(generationSpeeds: [LlmWireGenerationSpeed.Fast]))
-            (anthropicMessagesCodec(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities)),
+            (probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities)))),
                 LlmWireRequest("fixture-model", LlmWireTranscript(items: [user]), maxOutputTokens: Some(32),
                     thinkingMode: LlmWireThinkingMode.Budget(1), generationSpeed: LlmWireGenerationSpeed.Fast), false)
         case "cache-undeclared" | "cache-routing-invalid" | "cache-routing-unsupported" | "provider-cache" | "openai-cache" =>
             let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes:
                 if (scenario == "cache-undeclared") { [] } else { [LlmWirePromptCacheLifetime.ProviderDefault] }))
             let providerAutomatic = scenario == "provider-cache" || scenario == "cache-routing-unsupported"
-            let codec = if (providerAutomatic) { deepSeekMessagesCodec(deepSeekMessagesModelProfile("fixture-model", capabilities: capabilities)) }
-                else { openAiChatCodec(openAiChatModelProfile("fixture-model", capabilities: capabilities)) }
+            let codec = if (providerAutomatic) { probeValue(deepSeekMessagesCodec(probeValue(deepSeekMessagesModelProfile("fixture-model", capabilities: capabilities)))) }
+                else { probeValue(openAiChatCodec(probeValue(openAiChatModelProfile("fixture-model", capabilities: capabilities)))) }
             let routing: ?String = match (scenario) {
                 case "cache-routing-invalid" => Some("")
                 case "cache-routing-unsupported" => Some("private-routing-key")
@@ -53,11 +53,11 @@ func capabilityFixtureInput(scenario: String, dialect: String): (LlmWireCodec, L
             }
             (codec, LlmWireRequest("fixture-model", LlmWireTranscript(items: [user]), maxOutputTokens: Some(32),
                 promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.ProviderDefault), promptCacheRoutingKey: routing), false)
-        case "undeclared" => (openAiResponsesCodec(openAiResponsesModelProfile("fixture-model")),
+        case "undeclared" => (probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile("fixture-model")))),
             LlmWireRequest("fixture-model", LlmWireTranscript(items: [user]), thinkingMode: LlmWireThinkingMode.Enabled), false)
         case "cache" =>
             let capabilities = LlmWireCapabilities(cache: LlmWireCacheCapabilities(lifetimes: [LlmWirePromptCacheLifetime.FiveMinutes, LlmWirePromptCacheLifetime.OneHour], explicitBreakpoints: true))
-            let codec = anthropicMessagesCodec(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities))
+            let codec = probeValue(anthropicMessagesCodec(probeValue(anthropicMessagesModelProfile("fixture-model", capabilities: capabilities))))
             let message = LlmWireMessage(LlmWireRole.User, [LlmWireBlock.Text(LlmWireTextBlock("")), LlmWireBlock.Text(LlmWireTextBlock("one")),
                 LlmWireBlock.Text(LlmWireTextBlock("two")), LlmWireBlock.Text(LlmWireTextBlock("three"))])
             let transcript = LlmWireTranscript(items: [LlmWireInputItem.Message(message)], cacheBreakpoints: [
@@ -66,7 +66,7 @@ func capabilityFixtureInput(scenario: String, dialect: String): (LlmWireCodec, L
             (codec, LlmWireRequest("fixture-model", transcript, maxOutputTokens: Some(32), promptCache: LlmWirePromptCache.Automatic(LlmWirePromptCacheLifetime.OneHour)), false)
         case "audio" =>
             let input = probeValue(LlmWireAudioInputBlock.fromBytes(LlmWireAudioFormat.Wav, [1u8]))
-            (openAiResponsesCodec(openAiResponsesModelProfile("fixture-model")),
+            (probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile("fixture-model")))),
                 LlmWireRequest("fixture-model", LlmWireTranscript(items: [LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.AudioInput(input)]))]),
                     structuredOutput: LlmWireStructuredOutput.JsonObject, audioOutput: Some(LlmWireAudioOutputOptions(LlmWireAudioFormat.Wav, LlmWireAudioVoice.Cedar))), false)
         case "audio-clock" =>
@@ -75,16 +75,16 @@ func capabilityFixtureInput(scenario: String, dialect: String): (LlmWireCodec, L
             let response = """
                 {"id":"fixture","model":"fixture-model","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":null,"audio":{"id":"audio","data":"AQ==","transcript":"private-spoken","expires_at":100}}}]}
                 """
-            let reply = match (probeValue(codec.decodeResponse(LlmWireHttpResponse(200, [], response.toArray()), responseContext: Some(codec.encodeRequest(original).responseContext)))) {
+            let reply = match (probeValue(codec.decodeResponse(LlmWireHttpResponse(200, [], response.toArray()), responseContext: Some(probeValue(codec.encodeRequest(original)).responseContext)))) {
                 case LlmWireResponseState.Terminal(LlmWireTerminal.Completed(reply)) => reply
                 case _ => throw IllegalStateException("audio clock fixture must decode a completed reply")
             }
-            (codec, LlmWireRequest("fixture-model", LlmWireTranscript(items: messageItems(reply.toContinuationInput()))), false)
+            (codec, LlmWireRequest("fixture-model", LlmWireTranscript(items: messageItems(probeValue(reply.toContinuationInput())))), false)
         case "custom" =>
             let endpoint = LlmWireEndpointProfile("fixture.capabilities", "fixture-model", "openai.responses.v1", "https://example.test/responses", 1,
                 LlmWireContextUpdateCapabilities(toolDeclaration: true), "caller", "2026-10-18")
-            let codec = openAiResponsesCodec(openAiResponsesModelProfile("fixture-model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)),
-                endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))
+            let codec = probeValue(openAiResponsesCodec(probeValue(openAiResponsesModelProfile("fixture-model", capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true)),
+                endpoint: endpoint.endpoint, endpointProfile: Some(endpoint)))))
             let tool = LlmWireToolDeclaration(LlmWireToolDefinition.Custom(LlmWireCustomTool("emit", format: LlmWireCustomToolFormat.Grammar(LlmWireGrammar(LlmWireGrammarSyntax.Regex, "[a-z]+")))))
             (codec, LlmWireRequest("fixture-model", LlmWireTranscript(items: [LlmWireInputItem.ToolDeclaration(tool), user])), false)
         case _ => throw IllegalArgumentException("unknown capability fixture scenario")
@@ -122,11 +122,12 @@ func capabilityFixtureActual(scenario: String, dialect: String): LlmWireJson {
     let (codec, request, streaming) = capabilityFixtureInput(scenario, dialect)
     let report = capabilityReportJson(inspectRequestCapabilities(codec, request, streaming: streaming))
     if (report.stringify() != capabilityReportJson(inspectRequestCapabilities(codec, request, streaming: streaming)).stringify()) { throw IllegalStateException("capability report is not deterministic") }
-    let (strict, resolved, clock) = try {
-        let prepared = codec.encodeRequest(request, streaming: streaming)
-        (capabilityMaterializeCode(prepared.materialize()), capabilityMaterializeCode(prepared.materialize(resolver: Some(CapabilityFixtureResolver()))),
-            capabilityMaterializeCode(prepared.materialize(nowEpochSeconds: Some(1))))
-    } catch (error: LlmWireError) { (error.code, error.code, error.code) }
+    let (strict, resolved, clock) = match (codec.encodeRequest(request, streaming: streaming)) {
+        case LlmWireResult.Err(error) => (error.code, error.code, error.code)
+        case LlmWireResult.Ok(prepared) =>
+            (capabilityMaterializeCode(prepared.materialize()), capabilityMaterializeCode(prepared.materialize(resolver: Some(CapabilityFixtureResolver()))),
+                capabilityMaterializeCode(prepared.materialize(nowEpochSeconds: Some(1))))
+    }
     jo([jf("report", report), jf("strict_code", js(strict)), jf("resolved_code", js(resolved)), jf("clock_code", js(clock))])
 }
 

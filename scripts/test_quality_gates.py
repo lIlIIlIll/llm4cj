@@ -26,6 +26,17 @@ import consumer_compile
 
 
 class ConsumerCompileTests(unittest.TestCase):
+    def test_consumer_uses_exact_selected_dependency(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        remote = "https://github.com/lIlIIlIll/llm4cj.git"
+        with tempfile.TemporaryDirectory() as raw:
+            target = Path(raw) / "cjpm.toml"
+            for kind, value in [("path", str(root)), ("commitId", "a" * 40), ("tag", "v0.3.0-rc2")]:
+                target.write_bytes((root / "support/external_consumer/cjpm.toml").read_bytes())
+                subprocess.run([sys.executable, str(root / "scripts/bind_consumer.py"), str(target), kind, value], check=True)
+                expected = {"path": value} if kind == "path" else {"git": remote, kind: value}
+                self.assertEqual(tomllib.loads(target.read_text())["dependencies"]["llm4cj"], expected)
+
     def project(self, content: bytes | None = None) -> tuple[Path, bytes]:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

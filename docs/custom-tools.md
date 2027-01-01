@@ -13,9 +13,14 @@ let declaration = LlmWireToolDeclaration(definition)
 let capabilities = LlmWireCapabilities(tools: LlmWireToolCapabilities(
     enabled: true, customFormats: [LlmWireCustomToolFormatKind.Regex]
 ))
-let codec = openAiResponsesCodec(openAiResponsesModelProfile(
-    "application-selected-model", capabilities: capabilities
-))
+let profile = match (openAiResponsesModelProfile("application-selected-model", capabilities: capabilities)) {
+    case LlmWireResult.Ok(value) => value
+    case LlmWireResult.Err(error) => return LlmWireResult.Err(error)
+}
+let codec = match (openAiResponsesCodec(profile)) {
+    case LlmWireResult.Ok(value) => value
+    case LlmWireResult.Err(error) => return LlmWireResult.Err(error)
+}
 ```
 
 把 `declaration` 放入 `LlmWireInitialContext.tools`，或在对应 endpoint profile 明确允许时按顺序追加 `LlmWireInputItem.ToolDeclaration`。函数和 custom 定义共用一个池；同名定义不能改变 kind、version、description、schema 或 grammar 字节。工具名使用本库的 `[A-Za-z0-9_-]{1,64}` 规则。
@@ -34,8 +39,8 @@ let codec = openAiResponsesCodec(openAiResponsesModelProfile(
 
 namespace、program caller 和异步 custom 调用尚无完整 canonical 语义，解码会以 `Unsupported` 拒绝；扁平 direct 同步调用受支持。缺少必要字段、错误类型、冲突与错误事件关联返回确定性错误。请求 JSON 写入在追加前受 8 MiB/256 深度限制；stream 自定义输入与函数参数共用 `maxToolArgumentsBytes`，同时计入总语义和保留状态预算。
 
-快照只在 custom 定义、Text/PartialText 调用或 custom 结果存在时写 v3；旧语义继续写出相同的 v2。restore 接受 v1/v2/v3，旧版本的 `Partial` 或 `InvalidJson` 仍属于函数工具，不会猜测成 custom 输入。v3 保留 kind、格式和原始文本，恢复后仍要经过请求与完整会话校验。原 experimental 类型现从稳定包导入；`LlmWireToolDeclaration.tool` 与 `effectiveTools` 变为 tagged definition，函数 schema 需通过 `Function(value)` 分支访问。原 `LlmWireToolDeclaration(LlmWireTool(...))` 构造重载保留。
+快照只在 custom 定义、Text/PartialText 调用或 custom 结果存在时写 v3；旧语义继续写出相同的 v2。restore 接受 v1/v2/v3，旧版本的 `Partial` 或 `InvalidJson` 仍属于函数工具，不会猜测成 custom 输入。v3 保留 kind、格式和原始文本，恢复后仍要经过请求与完整会话校验。原 experimental 类型现从稳定包导入；`LlmWireToolDeclaration.tool` 与 `effectiveTools` 的成功结果中的元素均为 tagged definition，函数 schema 需通过 `Function(value)` 分支访问。原 `LlmWireToolDeclaration(LlmWireTool(...))` 构造重载保留。
 
 协议依据为 [custom tools guide](https://developers.openai.com/api/docs/guides/function-calling#custom-tools)、[Responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events) 和 [Codex SIWC requirements](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations#responses-api-requirements)，checked 2026-10-18。离线 schema-derived fixtures 不能证明实时模型或账号支持；本轮 live provider 为 `not_run`。
 
-0.3.0 的请求预算统一适用于 Responses、Chat Completions 与 Messages，包括工具定义、完整历史和协议 envelope。序列化在追加前限制为 8 MiB 和 256 层；单独合法的 JSON schema 加上请求包装后仍可能超限。普通协议统一抛出 `BodyLimit` / `llm.request_too_large`，Codex 保留 `llm.codex_request_too_large` 及原消息。Chat/Messages 调用方不能再依赖超出该预算的编码结果；拒绝后可以用同一 codec 编码更小的独立请求。
+0.3.0 的请求预算统一适用于 Responses、Chat Completions 与 Messages，包括工具定义、完整历史和协议 envelope。序列化在追加前限制为 8 MiB 和 256 层；单独合法的 JSON schema 加上请求包装后仍可能超限。普通协议通过 `Err` 返回 `BodyLimit` / `llm.request_too_large`，Codex 保留 `llm.codex_request_too_large` 及原消息。Chat/Messages 调用方不能再依赖超出该预算的编码结果；拒绝后可以用同一 codec 编码更小的独立请求。

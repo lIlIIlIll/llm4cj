@@ -10,12 +10,12 @@ func builderTestValue<T>(value: LlmWireResult<T>): T {
 func builderTestSnapshot(request: LlmWireRequest): String { builderTestValue(request.transcript.snapshot()) }
 
 func builderTestEncoded(codec: LlmWireCodec, request: LlmWireRequest): String {
-    String.fromUtf8(builderTestValue(codec.encodeRequest(request).materialize()).body)
+    String.fromUtf8(builderTestValue(testWireValue(codec.encodeRequest(request)).materialize()).body)
 }
 
 func builderTestCodec(): LlmWireCodec {
-    openAiResponsesCodec(openAiResponsesModelProfile("model",
-        capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))
+    testWireValue(openAiResponsesCodec(testWireValue(openAiResponsesModelProfile("model",
+        capabilities: LlmWireCapabilities(tools: LlmWireToolCapabilities(enabled: true))))))
 }
 
 func builderTestText(value: String): LlmWireMessage {
@@ -27,14 +27,14 @@ class RequestBuilderSnapshotTests {
     @TestCase
     func appendFreezesNestedArraysAndEachBuildOwnsItsSnapshot() {
         let codec = builderTestCodec()
-        let builder = codec.newRequestBuilder()
+        let builder = testWireValue(codec.newRequestBuilder())
         let probability = builderTestValue(LlmWireJson.number("-0.5"))
         let citation = LlmWireCitation(LlmWireCitationKind.Url, url: "https://example.test/original")
         let candidate = LlmWireTokenLogprobCandidate("a", probability, bytes: [97])
         let logprob = LlmWireTokenLogprob("a", probability, bytes: [97], topLogprobs: [candidate])
         let text = LlmWireTextBlock("original", citations: [citation], annotations: [LlmWireAnnotation.UrlCitation(citation)], logprobs: [logprob])
         let blocks = [LlmWireBlock.Text(text)]
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, blocks))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, blocks)))
         let first = builderTestValue(builder.build())
         let before = builderTestSnapshot(first)
         let encoded = builderTestEncoded(codec, first)
@@ -57,13 +57,13 @@ class RequestBuilderSnapshotTests {
             case _ => @Fail("expected text") }
             message.blocks[0] = LlmWireBlock.Text(LlmWireTextBlock("observed mutation"))
         case _ => @Fail("expected message") }
-        builder.appendMessage(builderTestText("later"))
+        testWireValue(builder.appendMessage(builderTestText("later")))
         let second = builderTestValue(builder.build())
         @Expect(second.transcript.items.size, 2)
         @Expect(builderTestSnapshot(first), before)
         @Expect(builderTestEncoded(codec, first), encoded)
         builder.reset()
-        builder.appendMessage(builderTestText("after reset"))
+        testWireValue(builder.appendMessage(builderTestText("after reset")))
         @Expect(builderTestValue(builder.build()).transcript.items.size, 1)
         @Expect(second.transcript.items.size, 2)
         @Expect(builderTestSnapshot(first), before)
@@ -71,18 +71,18 @@ class RequestBuilderSnapshotTests {
 
     @TestCase
     func toolResultIngressAndObservedNestedContentStayIsolated() {
-        let builder = builderTestCodec().newRequestBuilder()
+        let builder = testWireValue(builderTestCodec().newRequestBuilder())
         let schema = builderTestValue(LlmWireJson.parse("{}"))
-        builder.setInitialContext(LlmWireInitialContext(tools: [LlmWireToolDeclaration(LlmWireTool("lookup", "", schema))]))
-        builder.appendMessage(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(
-            LlmWireToolCallBlock("call", "lookup", LlmWireToolArguments.Complete(schema)))]))
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(tools: [LlmWireToolDeclaration(LlmWireTool("lookup", "", schema))])))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(
+            LlmWireToolCallBlock("call", "lookup", LlmWireToolArguments.Complete(schema)))])))
         let probability = builderTestValue(LlmWireJson.number("-1"))
         let logprob = LlmWireTokenLogprob("r", probability, bytes: [114],
             topLogprobs: [LlmWireTokenLogprobCandidate("r", probability, bytes: [114])])
         let text = LlmWireTextBlock("result", logprobs: [logprob])
         let content = [LlmWireToolResultContent.Text(text)]
         let result = LlmWireToolResultBlock("call", content)
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(result)]))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(result)])))
         let request = builderTestValue(builder.build())
         let before = builderTestSnapshot(request)
         content[0] = LlmWireToolResultContent.Text(LlmWireTextBlock("changed"))
@@ -103,21 +103,21 @@ class RequestBuilderSnapshotTests {
 
     @TestCase
     func failedContextAndTranscriptAssignmentsKeepPreparedState() {
-        let builder = builderTestCodec().newRequestBuilder()
+        let builder = testWireValue(builderTestCodec().newRequestBuilder())
         let originalInstructions = [LlmWireInstruction(LlmWireInstructionRole.System, "prepared")]
-        builder.setInitialContext(LlmWireInitialContext(instructions: originalInstructions))
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(instructions: originalInstructions)))
         let before = builderTestSnapshot(builderTestValue(builder.build()))
         originalInstructions[0] = LlmWireInstruction(LlmWireInstructionRole.System, "changed")
         try {
-            builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")]))
+            testWireValue(builder.setInitialContext(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, " ")])))
             @Fail("invalid context must fail")
         } catch (error: LlmWireError) { @Expect(error.code, "llm.instruction_empty") }
         @Expect(builderTestSnapshot(builderTestValue(builder.build())), before)
         try {
-            builder.setTranscript(LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "candidate")]), items: [
+            testWireValue(builder.setTranscript(LlmWireTranscript(LlmWireInitialContext(instructions: [LlmWireInstruction(LlmWireInstructionRole.System, "candidate")]), items: [
                 LlmWireInputItem.Message(builderTestText("valid candidate prefix")),
                 LlmWireInputItem.Message(LlmWireMessage(LlmWireRole.User, []))
-            ]))
+            ])))
             @Fail("invalid transcript must fail")
         } catch (error: LlmWireError) {
             @Expect(error.code, "llm.message_empty"); @Expect(error.inputItemIndex, 1)
@@ -125,41 +125,41 @@ class RequestBuilderSnapshotTests {
         }
         @Expect(builderTestSnapshot(builderTestValue(builder.build())), before)
         let source = LlmWireTranscript(items: [LlmWireInputItem.Message(builderTestText("replacement"))])
-        builder.setTranscript(source)
+        testWireValue(builder.setTranscript(source))
         let replaced = builderTestSnapshot(builderTestValue(builder.build()))
         source.items[0] = LlmWireInputItem.Message(builderTestText("observed change"))
         @Expect(builderTestSnapshot(builderTestValue(builder.build())), replaced)
-        try { builder.setInitialContext(LlmWireInitialContext()); @Fail("started context cannot change") }
+        try { testWireValue(builder.setInitialContext(LlmWireInitialContext())); @Fail("started context cannot change") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.initial_context_already_started"); @Expect(error.inputItemIndex, 1) }
-        try { builder.setTranscript(LlmWireTranscript()); @Fail("started transcript cannot change") }
+        try { testWireValue(builder.setTranscript(LlmWireTranscript())); @Fail("started transcript cannot change") }
         catch (error: LlmWireError) { @Expect(error.code, "llm.initial_context_already_started") }
         @Expect(builderTestSnapshot(builderTestValue(builder.build())), replaced)
     }
 
     @TestCase
     func failedAppendAndBuildLeaveUnresolvedCallCompletable() {
-        let builder = builderTestCodec().newRequestBuilder()
+        let builder = testWireValue(builderTestCodec().newRequestBuilder())
         let object = builderTestValue(LlmWireJson.parse("{}"))
-        builder.setInitialContext(LlmWireInitialContext(tools: [LlmWireToolDeclaration(LlmWireTool("lookup", "", object))]))
-        builder.appendMessage(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(
-            LlmWireToolCallBlock("call", "lookup", LlmWireToolArguments.Complete(object)))]))
+        testWireValue(builder.setInitialContext(LlmWireInitialContext(tools: [LlmWireToolDeclaration(LlmWireTool("lookup", "", object))])))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.Assistant, [LlmWireBlock.ToolCall(
+            LlmWireToolCallBlock("call", "lookup", LlmWireToolArguments.Complete(object)))])))
         for (_ in 0..2) {
             match (builder.build()) { case LlmWireResult.Err(error) =>
                 @Expect(error.code, "llm.tool_call_unresolved"); @Expect(error.inputItemIndex, 0)
             case _ => @Fail("unresolved call must fail aggregate validation") }
         }
-        try { builder.appendMessage(LlmWireMessage(LlmWireRole.User, [])); @Fail("empty append must fail") }
+        try { testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, []))); @Fail("empty append must fail") }
         catch (error: LlmWireError) {
             @Expect(error.code, "llm.message_empty"); @Expect(error.inputItemIndex, 1)
             @Expect(error.dialectId, "openai.responses.v1"); @Expect(error.phase, Some(LlmTransportPhase.Encode))
         }
-        builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(
-            LlmWireToolResultBlock("call", [LlmWireToolResultContent.Text(LlmWireTextBlock("completed"))]))]))
+        testWireValue(builder.appendMessage(LlmWireMessage(LlmWireRole.User, [LlmWireBlock.ToolResult(
+            LlmWireToolResultBlock("call", [LlmWireToolResultContent.Text(LlmWireTextBlock("completed"))]))])))
         let request = builderTestValue(builder.build())
         @Expect(request.transcript.items.size, 2)
         @Expect(builderTestEncoded(builderTestCodec(), request).isEmpty(), false)
         let before = builderTestSnapshot(request)
-        builder.appendMessage(builderTestText("next"))
+        testWireValue(builder.appendMessage(builderTestText("next")))
         @Expect(builderTestValue(builder.build()).transcript.items.size, 3)
         @Expect(builderTestSnapshot(request), before)
     }

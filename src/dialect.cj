@@ -85,13 +85,11 @@ public class LlmWirePreparedRequest {
     private let requiredHeaders: Array<LlmWireHeader>
     private let featureRequirements: Array<LlmWireFeatureRequirement>
     private let streaming: Bool
-    private let responseContextValue: ?LlmWireResponseContext
-    public prop responseContext: LlmWireResponseContext { get() {
-        match (responseContextValue) { case Some(value) => value; case None => throw LlmWireError(LlmWireErrorKind.InvalidState, "llm.audio_context_required", "request has no response context") }
-    } }
+    private let responseContextValue: LlmWireResponseContext
+    public prop responseContext: LlmWireResponseContext { get() { responseContextValue } }
     private let audioDeadlines: Array<Int64>
     init(body: String, requiredHeaders!: Array<LlmWireHeader> = [], featureRequirements!: Array<LlmWireFeatureRequirement> = [], streaming!: Bool = false,
-        responseContext!: ?LlmWireResponseContext = None, audioDeadlines!: Array<Int64> = []) {
+        responseContext!: LlmWireResponseContext, audioDeadlines!: Array<Int64> = []) {
         this.body = body
         this.requiredHeaders = copyValues(requiredHeaders)
         this.featureRequirements = copyValues(featureRequirements)
@@ -412,20 +410,35 @@ public class LlmWireCodec {
         }
         this.protocol = protocol; this.dialect = FrozenWireDialect(frozen); this.capabilities = capabilities; this.provider = provider; this.modelProfile = modelProfile
     }
-    public func encodeRequest(request: LlmWireRequest, streaming!: Bool = false): LlmWirePreparedRequest {
-        try { let cachePlan = validateWireRequest(this, request); encodeWireRequest(this, request, streaming, cachePlan: cachePlan) }
-        catch (error: LlmWireError) { throw withCodecContext(error, this, LlmTransportPhase.Encode) }
+    func result<T>(phase: LlmTransportPhase, operation: () -> T): LlmWireResult<T> {
+        let outcome = wireResult(operation)
+        match (outcome) {
+            case LlmWireResult.Err(error) => LlmWireResult.Err(withCodecContext(error, this, phase))
+            case _ => outcome
+        }
     }
-    public func newRequestBuilder(model!: String = ""): LlmWireRequestBuilder {
-        let resolved = if (model != "") { model } else { match (modelProfile) {
-            case Some(profile) => profile.model
-            case None => throw LlmWireError(LlmWireErrorKind.InvalidRequest, "llm.model_missing", "a codec without a model profile requires an explicit builder model")
-        } }
-        LlmWireRequestBuilder(this, resolved)
+
+    func prepareRequest(request: LlmWireRequest, streaming: Bool): LlmWirePreparedRequest {
+        let cachePlan = validateWireRequest(this, request)
+        encodeWireRequest(this, request, streaming, cachePlan: cachePlan)
     }
-    public func decodeResponse(source: String, responseContext!: ?LlmWireResponseContext = None): LlmWireResponseState {
-        try { validateAudioContext(this, responseContext); decodeWireResponse(this, source, responseContext: responseContext) }
-        catch (error: LlmWireError) { throw withCodecContext(error, this, LlmTransportPhase.WireDecode) }
+
+    public func encodeRequest(request: LlmWireRequest, streaming!: Bool = false): LlmWireResult<LlmWirePreparedRequest> {
+        result(LlmTransportPhase.Encode, { => prepareRequest(request, streaming) })
+    }
+    public func newRequestBuilder(model!: String = ""): LlmWireResult<LlmWireRequestBuilder> {
+        if (model != "") { return LlmWireResult.Ok(LlmWireRequestBuilder(this, model)) }
+        match (modelProfile) {
+            case Some(profile) => LlmWireResult.Ok(LlmWireRequestBuilder(this, profile.model))
+            case None => LlmWireResult.Err(withCodecContext(LlmWireError(LlmWireErrorKind.InvalidRequest,
+                "llm.model_missing", "a codec without a model profile requires an explicit builder model"), this, LlmTransportPhase.Encode))
+        }
+    }
+    public func decodeResponse(source: String, responseContext!: ?LlmWireResponseContext = None): LlmWireResult<LlmWireResponseState> {
+        result(LlmTransportPhase.WireDecode, { =>
+            validateAudioContext(this, responseContext)
+            decodeWireResponse(this, source, responseContext: responseContext)
+        })
     }
     public func decodeResponse(response: LlmWireHttpResponse, nowEpochMillis!: Int64 = DateTime.now(timeZone: TimeZone.UTC).toUnixTimeStamp().toMilliseconds(), responseContext!: ?LlmWireResponseContext = None): LlmWireResult<LlmWireResponseState> {
         try { validateAudioContext(this, responseContext); decodeHttpResponse(this, response, nowEpochMillis, responseContext: responseContext) }
@@ -434,10 +447,14 @@ public class LlmWireCodec {
     public func newStreamDecoder(
         limits!: LlmWireStreamLimits = LlmWireStreamLimits(),
         sseLimits!: LlmWireSseLimits = LlmWireSseLimits(), responseContext!: ?LlmWireResponseContext = None
-    ): LlmWireStreamDecoder { validateAudioContext(this, responseContext); LlmWireStreamDecoder(this, 200, [], limits, sseLimits, responseContext: responseContext) }
+    ): LlmWireResult<LlmWireStreamDecoder> {
+        newHttpStreamDecoder(200, limits: limits, sseLimits: sseLimits, nowEpochMillis: 0, responseContext: responseContext)
+    }
     public func newResponsesWebSocketSession(
         limits!: LlmWireStreamLimits = LlmWireStreamLimits()
-    ): LlmWireResponsesWebSocketSession { LlmWireResponsesWebSocketSession(this, limits) }
+    ): LlmWireResult<LlmWireResponsesWebSocketSession> {
+        result(LlmTransportPhase.Request, { => LlmWireResponsesWebSocketSession(this, limits) })
+    }
     public func newHttpStreamDecoder(
         statusCode: Int64, headers!: Array<LlmWireHeader> = [],
         limits!: LlmWireStreamLimits = LlmWireStreamLimits(),
@@ -445,16 +462,18 @@ public class LlmWireCodec {
         nowEpochMillis!: Int64 = DateTime.now(timeZone: TimeZone.UTC).toUnixTimeStamp().toMilliseconds(),
         responseContext!: ?LlmWireResponseContext = None
     ): LlmWireResult<LlmWireStreamDecoder> {
-        try { validateAudioContext(this, responseContext); LlmWireResult.Ok(LlmWireStreamDecoder(this, statusCode, headers, limits, sseLimits, nowEpochMillis: nowEpochMillis, responseContext: responseContext)) }
-        catch (error: LlmWireError) { LlmWireResult.Err(withCodecContext(error, this, LlmTransportPhase.ResponseHeaders)) }
+        result(LlmTransportPhase.ResponseHeaders, { =>
+            validateAudioContext(this, responseContext)
+            LlmWireStreamDecoder(this, statusCode, headers, limits, sseLimits, nowEpochMillis: nowEpochMillis, responseContext: responseContext)
+        })
     }
 }
 
 internal func experimentalCodec(
     protocol: LlmWireProtocol, dialect: LlmWireDialect,
     capabilities!: LlmWireCapabilities = LlmWireCapabilities(), provider!: String = ""
-): LlmWireCodec {
-    LlmWireCodec(protocol, dialect, capabilities: capabilities, provider: provider)
+): LlmWireResult<LlmWireCodec> {
+    wireResult({ => LlmWireCodec(protocol, dialect, capabilities: capabilities, provider: provider) })
 }
 
 public class LlmWireModelProfile {
@@ -482,56 +501,65 @@ public class LlmWireModelProfile {
     }
 }
 
-public func openAiResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireModelProfile {
-    LlmWireModelProfile(model, "openai.responses.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
-}
-public func openAiCodexResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireModelProfile {
-    LlmWireModelProfile(model, "openai.codex.responses.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
-}
-public func openAiChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireModelProfile {
-    LlmWireModelProfile(model, "openai.chat.v1", capabilities)
-}
-public func anthropicMessagesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireModelProfile {
-    LlmWireModelProfile(model, "anthropic.messages.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
-}
-public func deepSeekResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireModelProfile {
-    LlmWireModelProfile(model, "deepseek.responses.v1", capabilities)
-}
-public func deepSeekChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireModelProfile {
-    LlmWireModelProfile(model, "deepseek.chat.v1", capabilities)
-}
-public func deepSeekMessagesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireModelProfile {
-    LlmWireModelProfile(model, "deepseek.messages.v1", capabilities)
+private func makeModelProfile(model: String, dialectId: String, capabilities: LlmWireCapabilities,
+    endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireResult<LlmWireModelProfile> {
+    wireResult({ => LlmWireModelProfile(model, dialectId, capabilities, endpoint: endpoint, endpointProfile: endpointProfile) })
 }
 
-public func kimiChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireModelProfile {
-    LlmWireModelProfile(model, "kimi.chat.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
+private func makeBuiltinCodec(dialect: LlmWireDialect, profile: LlmWireModelProfile, provider: String): LlmWireResult<LlmWireCodec> {
+    wireResult({ => LlmWireCodec(dialect.protocol, dialect, capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile)) })
 }
 
-public func kimiChatCodec(profile: LlmWireModelProfile, provider!: String = "kimi"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.ChatCompletions, kimiChatDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func openAiResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "openai.responses.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
+}
+public func openAiCodexResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "openai.codex.responses.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
+}
+public func openAiChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "openai.chat.v1", capabilities)
+}
+public func anthropicMessagesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "anthropic.messages.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
+}
+public func deepSeekResponsesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "deepseek.responses.v1", capabilities)
+}
+public func deepSeekChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "deepseek.chat.v1", capabilities)
+}
+public func deepSeekMessagesModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities()): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "deepseek.messages.v1", capabilities)
 }
 
-public func openAiResponsesCodec(profile: LlmWireModelProfile, provider!: String = "openai"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func kimiChatModelProfile(model: String, capabilities!: LlmWireCapabilities = LlmWireCapabilities(), endpoint!: String = "", endpointProfile!: ?LlmWireEndpointProfile = None): LlmWireResult<LlmWireModelProfile> {
+    makeModelProfile(model, "kimi.chat.v1", capabilities, endpoint: endpoint, endpointProfile: endpointProfile)
 }
-public func openAiCodexResponsesCodec(profile: LlmWireModelProfile, provider!: String = "openai-codex"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.Responses, openAiCodexResponsesDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+
+public func kimiChatCodec(profile: LlmWireModelProfile, provider!: String = "kimi"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(kimiChatDialect(), profile, provider)
 }
-public func openAiChatCodec(profile: LlmWireModelProfile, provider!: String = "openai"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.ChatCompletions, openAiChatDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+
+public func openAiResponsesCodec(profile: LlmWireModelProfile, provider!: String = "openai"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(openAiResponsesDialect(), profile, provider)
 }
-public func anthropicMessagesCodec(profile: LlmWireModelProfile, provider!: String = "anthropic"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func openAiCodexResponsesCodec(profile: LlmWireModelProfile, provider!: String = "openai-codex"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(openAiCodexResponsesDialect(), profile, provider)
 }
-public func deepSeekResponsesCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.Responses, deepSeekResponsesDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func openAiChatCodec(profile: LlmWireModelProfile, provider!: String = "openai"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(openAiChatDialect(), profile, provider)
 }
-public func deepSeekChatCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.ChatCompletions, deepSeekChatDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func anthropicMessagesCodec(profile: LlmWireModelProfile, provider!: String = "anthropic"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(anthropicMessagesDialect(), profile, provider)
 }
-public func deepSeekMessagesCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireCodec {
-    LlmWireCodec(LlmWireProtocol.Messages, deepSeekMessagesDialect(), capabilities: profile.capabilities, provider: provider, modelProfile: Some(profile))
+public func deepSeekResponsesCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(deepSeekResponsesDialect(), profile, provider)
+}
+public func deepSeekChatCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(deepSeekChatDialect(), profile, provider)
+}
+public func deepSeekMessagesCodec(profile: LlmWireModelProfile, provider!: String = "deepseek"): LlmWireResult<LlmWireCodec> {
+    makeBuiltinCodec(deepSeekMessagesDialect(), profile, provider)
 }
 
 func withCodecContext(error: LlmWireError, codec: LlmWireCodec, defaultPhase: LlmTransportPhase): LlmWireError {

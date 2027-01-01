@@ -92,7 +92,7 @@ class UsageObservationTests {
     func streamedErrorAndCancellationKeepPreviouslyReportedUsage() {
         let codec = LlmWireCodec(LlmWireProtocol.Messages, anthropicMessagesDialect(), provider: "anthropic")
         for (cancelled in [false, true]) {
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let _ = decoder.push(event("{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":123,\"cache_read_input_tokens\":64}}}"))
             let terminal = if (cancelled) { decoder.cancel().getForUsageTest() } else {
                 decoder.push(event("{\"type\":\"error\",\"error\":{\"message\":\"native tools rejected\",\"type\":\"invalid_request_error\"}}")).terminal.getOrThrow()
@@ -116,7 +116,7 @@ class UsageObservationTests {
     @TestCase
     func responsesCompletionKeepsPreviouslyReportedCounters() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "openai")
-        let decoder = codec.newStreamDecoder()
+        let decoder = testWireValue(codec.newStreamDecoder())
         let _ = decoder.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"model\":\"fixture\",\"usage\":{\"input_tokens\":10,\"input_tokens_details\":{\"cached_tokens\":0}}}}"))
         let update = decoder.push(event("{\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"model\":\"fixture\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}],\"usage\":{\"output_tokens\":3}}}"))
         match (update.terminal) {
@@ -144,7 +144,7 @@ class UsageObservationTests {
     func responsesStreamFailureKeepsEarlierUsageAndRejectsMismatchedTerminal() {
         let codec = LlmWireCodec(LlmWireProtocol.Responses, openAiResponsesDialect(), provider: "openai")
         for (status in ["failed", "cancelled"]) {
-            let decoder = codec.newStreamDecoder()
+            let decoder = testWireValue(codec.newStreamDecoder())
             let _ = decoder.push(event("{\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"status\":\"in_progress\",\"usage\":{\"input_tokens\":101,\"input_tokens_details\":{\"cached_tokens\":64}}}}"))
             let update = decoder.push(("data: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"" + status + "\"}}\n\n").toArray())
             if (status == "failed") {

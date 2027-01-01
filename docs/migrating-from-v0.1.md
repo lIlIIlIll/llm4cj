@@ -9,7 +9,7 @@ v0.1.1 是一次有意的 breaking release，不提供旧 API shim。
 | `LlmWireBlockKind` 加可选字段 | 封闭的 `LlmWireBlock` payload enum |
 | 普通 reasoning 文本可重建 thinking | provider-native thinking 使用不可伪造的 opaque replay |
 | 固定 reply 或单一 Completed | `Pending`、`Succeeded`、`Incomplete`、`Failed` |
-| 无状态 frame decoder | `newStreamDecoder` 返回可增量推进的协议状态机 |
+| 无状态 frame decoder | 匹配 `newStreamDecoder` 返回的 `Ok(decoder)` 后增量推进协议状态机 |
 | tool arguments 字符串 | `Complete`、`InvalidJson`、`InvalidShape`、`Partial` |
 | 可回放 reasoning/opaque | display-only `Reasoning`、dialect-bound `NativeReplay`、diagnostic-only `Opaque` |
 | usage 缺失时为 0 | `Option<Int64>` 区分缺失与明确的零 |

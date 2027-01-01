@@ -148,7 +148,7 @@ class StructuredOutputTest {
     @TestCase
     func legacyTextSplitsAndKnownNonAnswerPhasesHaveExplicitPolicy() {
         let request = outputRequest(LlmWireStructuredOutput.JsonObject)
-        let native = LlmWireNativeReplayBlock.restore("{\"protocol\":\"responses\",\"dialect_id\":\"openai.responses.v1\",\"native_type\":\"reasoning\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":0,\"complete\":true,\"payload\":{\"type\":\"reasoning\",\"id\":\"rs\",\"summary\":[]}}")
+        let native = testWireValue(LlmWireNativeReplayBlock.restore("{\"protocol\":\"responses\",\"dialect_id\":\"openai.responses.v1\",\"native_type\":\"reasoning\",\"schema_version\":1,\"scope\":\"assistant_turn\",\"assistant_turn_index\":0,\"block_order\":0,\"complete\":true,\"payload\":{\"type\":\"reasoning\",\"id\":\"rs\",\"summary\":[]}}"))
         let reply = LlmWireReply(blocks: [LlmWireOutputBlock.NativeReplay(native), LlmWireOutputBlock.Reasoning(LlmWireReasoningBlock("ignore")), LlmWireOutputBlock.Text(LlmWireTextBlock("{")), LlmWireOutputBlock.Text(LlmWireTextBlock("}"))])
         @Expect(outputResult(extractStructuredOutput(reply, request)).rawText, Some("{}"))
         let phased = LlmWireReply(blocks: [LlmWireOutputBlock.Text(LlmWireTextBlock("ignore", phase: LlmWireOutputPhase.Analysis)), LlmWireOutputBlock.Text(LlmWireTextBlock("{}", phase: LlmWireOutputPhase.Final))])

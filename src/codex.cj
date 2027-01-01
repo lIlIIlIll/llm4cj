@@ -123,9 +123,12 @@ public class LlmWireResponsesWebSocketSession {
         this.codec = codec; this.limits = limits
     }
 
-    public func prepare(request: LlmWireRequest): LlmWirePreparedWebSocketEvent {
-        try { prepareActive(request) }
-        catch (error: LlmWireError) { throw withObservedUsage(withCodecContext(error, codec, LlmTransportPhase.Encode), observedUsage()) }
+    public func prepare(request: LlmWireRequest): LlmWireResult<LlmWirePreparedWebSocketEvent> {
+        let prepared = codec.result(LlmTransportPhase.Encode, { => prepareActive(request) })
+        match (prepared) {
+            case LlmWireResult.Err(error) => LlmWireResult.Err(withObservedUsage(error, observedUsage()))
+            case _ => prepared
+        }
     }
 
     private func prepareActive(request: LlmWireRequest): LlmWirePreparedWebSocketEvent {
@@ -134,7 +137,7 @@ public class LlmWireResponsesWebSocketSession {
             throw LlmWireError(LlmWireErrorKind.InvalidState, "llm.websocket_response_active", "finish the active response before preparing another")
         }
         lastObservedUsage = None
-        let prepared = codec.encodeRequest(request, streaming: true)
+        let prepared = codec.prepareRequest(request, true)
         prepared.validateForSend(None)
         let root = parseWireJson(prepared.bodyText())
         let config = wireJsonObject([])
@@ -249,7 +252,14 @@ public class LlmWireResponsesWebSocketSession {
     }
 
     private func commitCheckpoint(reply: LlmWireReply): Unit {
-        let suffix = try { jsonItemStrings(encodeResponsesMessages(codec, reply.toContinuationInput())) } catch (_: LlmWireError) { clearCheckpoint(); return }
+        let messages = match (reply.toContinuationInput()) {
+            case LlmWireResult.Ok(value) => value
+            case LlmWireResult.Err(_) => clearCheckpoint(); return
+        }
+        let suffix = match (wireResult({ => jsonItemStrings(encodeResponsesMessages(codec, messages)) })) {
+            case LlmWireResult.Ok(value) => value
+            case LlmWireResult.Err(_) => clearCheckpoint(); return
+        }
         let expected = ArrayList<String>()
         for (item in pendingInput) { expected.add(item) }
         for (item in suffix) { expected.add(item) }
